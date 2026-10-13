@@ -232,8 +232,9 @@ fn create_backdrop_blur_element(
         ..Default::default()
     };
     element.set_binding(SmolStr::new_static("blur"), binding);
-    let (uniform, per_corner) = super::border_radius::CORNER_PROPERTY_GROUPS[0];
-    bind_corners(&mut element, sibling_element, uniform, per_corner);
+    for (uniform, per_corner) in super::border_radius::CORNER_PROPERTY_GROUPS {
+        bind_corners(&mut element, sibling_element, uniform, per_corner);
+    }
     Some(element)
 }
 
