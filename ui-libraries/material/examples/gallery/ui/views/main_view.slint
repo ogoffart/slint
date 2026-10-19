@@ -98,7 +98,7 @@ export component MainView {
             items: MainViewAdapter.palettes;
 
             activated(index) => {
-                if index == 4 {
+                if index == MainViewAdapter.palettes.length - 1 {
                     root.invalid_color = false;
                     color_dialog.show();
                 } else {

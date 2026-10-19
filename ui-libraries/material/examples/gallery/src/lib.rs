@@ -335,7 +335,7 @@ mod theme {
         pub schemes: MaterialSchemes,
     }
 
-        pub fn init(ui: &MainWindow) {
+    pub fn init(ui: &MainWindow) {
         let adapter = MainViewAdapter::get(ui);
         adapter.set_palettes(VecModel::from_slice(&[
             MenuItem { text: "Slint".into(), enabled: true, ..Default::default() },
@@ -358,8 +358,11 @@ mod theme {
             let ui_weak = ui.as_weak();
 
             move |hex_str| {
+                let Some(argb) = parse_seed_color(&hex_str) else { return false };
                 let ui = ui_weak.unwrap();
-                apply_custom_color(&hex_str, &ui)
+                MaterialPalette::get(&ui)
+                    .set_schemes(crate::color_utilities::generate_slint_schemes(argb));
+                true
             }
         });
     }
@@ -376,29 +379,18 @@ mod theme {
         MaterialPalette::get(ui).set_schemes(theme.schemes.into());
     }
 
+    /// Parses `#RGB` or `#RRGGBB` (the `#` is optional) into an opaque ARGB value.
     fn parse_seed_color(input: &str) -> Option<u32> {
         let input = input.trim();
         let hex = input.strip_prefix('#').unwrap_or(input);
-        if !matches!(hex.len(), 3 | 6) || !hex.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        if !hex.bytes().all(|digit| digit.is_ascii_hexdigit()) {
             return None;
         }
-
-        let color = format!("#{hex}").parse::<css_color_parser2::Color>().ok()?;
-        Some(
-            0xff00_0000
-                | (u32::from(color.r) << 16)
-                | (u32::from(color.g) << 8)
-                | u32::from(color.b),
-        )
-    }
-
-    fn apply_custom_color(hex_str: &str, ui: &MainWindow) -> bool {
-        if let Some(argb) = parse_seed_color(hex_str) {
-            let schemes = crate::color_utilities::generate_slint_schemes(argb);
-            MaterialPalette::get(ui).set_schemes(schemes);
-            true
-        } else {
-            false
-        }
+        let rgb = match hex.len() {
+            3 => hex.chars().flat_map(|digit| [digit, digit]).collect(),
+            6 => hex.to_owned(),
+            _ => return None,
+        };
+        Some(0xff00_0000 | u32::from_str_radix(&rgb, 16).ok()?)
     }
 }
