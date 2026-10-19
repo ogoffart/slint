@@ -87,15 +87,15 @@ export component Example {
 
 ## Performance
 
-When creating a Slint app, performance can become an issue as scenes get more complex.
-This is most noticeable on low-end hardware.
-Below are some things you can look out for based on the renderer being used.
+Complex scenes can hurt performance, especially on low-end hardware.
+Which of these tips apply depends on the renderer you use.
 
 ### General
 - Opacity on an element with multiple children renders to an offscreen layer in Skia and FemtoVG.
   Put opacity on the children if they don't overlap instead.
 - <Link type="drop-shadows" label="Drop shadows" /> are expensive when redrawn.
-  Skia and FemtoVG cache at most 16 distinct shadows and modifying any of the following properties creates a new cache entry:
+  Skia and FemtoVG cache at most 16 distinct shadows.
+  Changing any of these properties creates a new cache entry:
     - geometry
     - color
     - blur
@@ -106,12 +106,16 @@ Below are some things you can look out for based on the renderer being used.
     - border (only counts for non-inset shadows)
     - scale factor
 - SVG images are expensive to rasterize.
-  Skia and FemtoVG cache the results, and the software renderer recomputes the images on a redraw.
-  The following properties invalidate the cache:
+  Skia and FemtoVG cache the result.
+  The software renderer rasterizes the image again on every redraw.
+  Changing any of these properties invalidates the cache:
     - source
     - colorize
     - image-fit
     - width/height
+
+  Give an SVG image a fixed size instead of animating its `width` or `height`,
+  so it's rasterized once and not on every frame.
 
 ### Partial Renderer
 - Partial rendering is only supported in the software and Skia software renderers.
@@ -131,6 +135,6 @@ Below are some things you can look out for based on the renderer being used.
 ### Software
 - Radial and conic gradients are slow on MCUs without an FPU.
   Pre-generate them into opaque images at the displayed size.
-- Scaling images is slow. Store images as the size they are displayed as.
-- Blending pixels is slow. Try to avoid translucency on large surfaces.
-- SVG images and paths are expensive as they are recomputed every time they are drawn.
+- Blending pixels is slow.
+  Avoid translucency on large surfaces.
+- Paths are expensive as they are rasterized every time they are drawn.
