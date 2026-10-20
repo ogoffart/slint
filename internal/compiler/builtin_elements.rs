@@ -3532,6 +3532,9 @@ fn build(l: &mut Loader) {
             /// The text to display in the tooltip.
             /// Don't set this property when using custom content.
             in property <styled-text> text;
+
+            /// If true, disables the style-provided tooltip frame, background, border, and padding.
+            in property <bool> no-frame;
         }
     }
 
