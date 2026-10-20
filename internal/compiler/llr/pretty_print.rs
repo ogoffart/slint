@@ -233,11 +233,10 @@ impl PrettyPrinter<'_> {
             self.indent()?;
             writeln!(
                 self.writer,
-                "timer {{ interval: {}; running: {}; repeat => {}; triggered => {}; }};",
+                "timer {{ interval: {}; running: {}; triggered => {} }};",
                 DisplayExpression(&t.interval.borrow(), &ctx),
                 DisplayExpression(&t.running.borrow(), &ctx),
-                DisplayExpression(&t.repeat.borrow(), &ctx),
-                DisplayExpression(&t.triggered.borrow(), &ctx),
+                DisplayExpression(&t.triggered.borrow(), &ctx)
             )?
         }
         for (sub_component_index, ssc) in sc.sub_components.iter_enumerated() {

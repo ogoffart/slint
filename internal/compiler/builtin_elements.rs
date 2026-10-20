@@ -3731,6 +3731,7 @@ fn build(l: &mut Loader) {
         /// The timer is only running when the `running` property is set to `true`. To stop or start the timer, set that property to `true` or `false`.
         /// It can be also set to a binding expression.
         /// When already running, the timer will be restarted if the `interval` property is changed.
+        /// Set `repeat` to `false` for a timer that fires once and then sets `running` to `false`.
         ///
         /// :::caution[Caution]
         /// By default the `Timer` is always running `running: true`. This can result in constant CPU usage and
@@ -3775,7 +3776,18 @@ fn build(l: &mut Loader) {
             /// }
             /// ```
             in property <bool> running: true;
-            /// When `true`, the timer will repeat until `stop()` is called.
+            /// When `true` (the default), the timer fires every `interval` until `running` is set to `false`.
+            /// When `false`, it fires once and sets `running` to `false` before `triggered` is invoked.
+            /// The property is read each time the timer fires, so changing it while the timer runs takes effect at the next tick.
+            /// ```slint "repeat: false;"
+            /// Timer {
+            ///     interval: 500ms;
+            ///     repeat: false;
+            ///     triggered() => {
+            ///         debug("half a second passed");
+            ///     }
+            /// }
+            /// ```
             in property <bool> repeat: true;
             /// Invoked every time the timer ticks (every `interval`).
             /// ```slint {4-6}

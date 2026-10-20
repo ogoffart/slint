@@ -1468,7 +1468,7 @@ fn lower_timer(timer: &object_tree::Timer, ctx: &ExpressionLoweringCtx) -> Timer
             condition: Box::new(super::Expression::PropertyReference(
                 ctx.map_property_reference(&timer.repeat),
             )),
-            true_expr: Box::new(super::Expression::EmptyDataTransfer),
+            true_expr: Box::new(super::Expression::CodeBlock(Vec::new())),
             false_expr: Box::new(super::Expression::PropertyAssignment {
                 property: ctx.map_property_reference(&timer.running),
                 value: Box::new(super::Expression::BoolLiteral(false)),
@@ -1487,8 +1487,6 @@ fn lower_timer(timer: &object_tree::Timer, ctx: &ExpressionLoweringCtx) -> Timer
             .into(),
         // TODO: this calls a callback instead of inlining the callback code directly
         triggered: code_block.into(),
-        repeat: super::Expression::PropertyReference(ctx.map_property_reference(&timer.repeat))
-            .into(),
     }
 }
 

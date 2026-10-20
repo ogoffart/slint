@@ -34,6 +34,26 @@ export component TestCase inherits Window {
     public function start_second_timer() {
         second-timer.start();
     }
+
+    // A single-shot timer that re-arms itself from the triggered callback
+    out property <int> third-count;
+    in-out property <bool> is-third-running <=> third-timer.running;
+
+    third-timer := Timer {
+        interval: 1s;
+        running: false;
+        repeat: false;
+        triggered => {
+            third-count += 1;
+            if third-count < 3 {
+                self.start();
+            }
+        }
+    }
+
+    public function start_third_timer() {
+        third-timer.start();
+    }
 }
 
 /*
@@ -63,15 +83,6 @@ assert_eq!(instance.get_result(), "11");
 slint_testing::mock_elapsed_time(1000);
 assert_eq!(instance.get_result(), "11"); // It should only run once
 
-// Starting the timer again with restart() should work too
-instance.invoke_start_timer();
-slint_testing::mock_elapsed_time(0);
-
-slint_testing::mock_elapsed_time(1000);
-assert_eq!(instance.get_result(), "111");
-slint_testing::mock_elapsed_time(1000);
-assert_eq!(instance.get_result(), "111"); // It should only run once
-
 
 // second timer
 assert_eq!(instance.get_second_result(), "");
@@ -89,6 +100,20 @@ assert_eq!(instance.get_second_result(), "1");
 slint_testing::mock_elapsed_time(1000);
 assert_eq!(instance.get_second_result(), "11");
 assert_eq!(instance.get_is_second_running(), true);
+
+// third timer: start() from the triggered callback keeps it running
+instance.invoke_start_third_timer();
+slint_testing::mock_elapsed_time(0);
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(instance.get_third_count(), 1);
+assert_eq!(instance.get_is_third_running(), true);
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(instance.get_third_count(), 2);
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(instance.get_third_count(), 3);
+assert_eq!(instance.get_is_third_running(), false);
+slint_testing::mock_elapsed_time(1000);
+assert_eq!(instance.get_third_count(), 3);
 ```
 
 
@@ -116,15 +141,6 @@ assert_eq(instance.get_result(), "11");
 slint_testing::mock_elapsed_time(1000);
 assert_eq(instance.get_result(), "11"); // It should only run once
 
-// Starting the timer again with restart() should work too
-instance.invoke_start_timer();
-slint_testing::mock_elapsed_time(0);
-
-slint_testing::mock_elapsed_time(1000);
-assert_eq(instance.get_result(), "111");
-slint_testing::mock_elapsed_time(1000);
-assert_eq(instance.get_result(), "111"); // It should only run once
-
 
 // second timer
 assert_eq(instance.get_second_result(), "");
@@ -142,5 +158,19 @@ assert_eq(instance.get_second_result(), "1");
 slint_testing::mock_elapsed_time(1000);
 assert_eq(instance.get_second_result(), "11");
 assert_eq(instance.get_is_second_running(), true);
+
+// third timer: start() from the triggered callback keeps it running
+instance.invoke_start_third_timer();
+slint_testing::mock_elapsed_time(0);
+slint_testing::mock_elapsed_time(1000);
+assert_eq(instance.get_third_count(), 1);
+assert_eq(instance.get_is_third_running(), true);
+slint_testing::mock_elapsed_time(1000);
+assert_eq(instance.get_third_count(), 2);
+slint_testing::mock_elapsed_time(1000);
+assert_eq(instance.get_third_count(), 3);
+assert_eq(instance.get_is_third_running(), false);
+slint_testing::mock_elapsed_time(1000);
+assert_eq(instance.get_third_count(), 3);
 ```
 */

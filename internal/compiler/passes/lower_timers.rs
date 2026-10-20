@@ -96,6 +96,5 @@ fn lower_timer(
     };
     let change_callbacks = &mut timer_element.borrow_mut().change_callbacks;
     change_callbacks.entry("running".into()).or_default().borrow_mut().push(update_timers.clone());
-    change_callbacks.entry("interval".into()).or_default().borrow_mut().push(update_timers.clone());
-    change_callbacks.entry("repeat".into()).or_default().borrow_mut().push(update_timers);
+    change_callbacks.entry("interval".into()).or_default().borrow_mut().push(update_timers);
 }
