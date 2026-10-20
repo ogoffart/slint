@@ -17,7 +17,7 @@ export component TestCase inherits Window {
         height: 100px;
         styled := StyledText {
             text: @markdown("One\nTwo");
-            default-style: { line-height-factor: self.width / 100px };
+            line-height-factor: self.width / 100px;
         }
     }
     HorizontalLayout {
@@ -45,7 +45,7 @@ export component TestCase inherits Window {
         cross-axis-alignment: center;
         aligned := StyledText {
             text: @markdown("One\nTwo");
-            default-style: { line-height-factor: self.width / 100px };
+            line-height-factor: self.width / 100px;
         }
     }
     VerticalLayout {

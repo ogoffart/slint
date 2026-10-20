@@ -12,7 +12,7 @@ export component TestCase inherits Window {
         y: 0;
         width: 100px;
         default-font-size: 20px;
-        default-style: { line-height-factor: root.line-height-factor };
+        line-height-factor: root.line-height-factor;
         text: @markdown("[aaaa bbbb cccc dddd](https://slint.dev)");
         link-clicked(url) => {
             clicked_link_url = url;

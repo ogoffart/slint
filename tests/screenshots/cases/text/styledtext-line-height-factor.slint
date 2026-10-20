@@ -33,7 +33,7 @@ export component TestCase inherits Window {
         StyledText {
             default-color: black;
             text: @markdown("aaaa **bbbb**\ncccc *dddd*");
-            default-style: { line-height-factor: 0.5 };
+            line-height-factor: 0.5;
             TextBounds {}
         }
     }
@@ -43,7 +43,7 @@ export component TestCase inherits Window {
         StyledText {
             default-color: black;
             text: @markdown("aaaa **bbbb**\ncccc *dddd*");
-            default-style: { line-height-factor: 2 };
+            line-height-factor: 2;
             TextBounds {}
         }
     }

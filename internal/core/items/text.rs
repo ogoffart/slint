@@ -246,7 +246,7 @@ pub struct StyledTextItem {
     pub default_color: Property<Brush>,
     pub default_font_size: Property<LogicalLength>,
     pub default_font_family: Property<SharedString>,
-    pub default_style: Property<super::RichTextStyle>,
+    pub line_height_factor: Property<f32>,
     pub horizontal_alignment: Property<TextHorizontalAlignment>,
     pub vertical_alignment: Property<TextVerticalAlignment>,
     pub max_lines: Property<i32>,
@@ -407,7 +407,7 @@ impl RenderString for StyledTextItem {
         PlainOrStyledText::Styled(self.text())
     }
     fn line_height_factor(self: Pin<&Self>) -> Option<f32> {
-        resolve_line_height_factor(self.default_style().line_height_factor)
+        resolve_line_height_factor(Self::FIELD_OFFSETS.line_height_factor().apply_pin(self).get())
     }
 
     fn max_lines(self: Pin<&Self>) -> i32 {
