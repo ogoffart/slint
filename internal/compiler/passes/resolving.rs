@@ -1671,74 +1671,76 @@ impl Expression {
         }
     }
 
-    pub fn from_at_keys_node(node: syntax_nodes::AtKeys, ctx: &mut LookupCtx) -> Self {
-        let mut keys = langtype::Keys::default();
-
-        let mut key_code: Option<(SmolStr, ShiftBehavior, NodeOrToken)> = None;
-
+    /// Reads the `Modifier + ... + Key` identifiers of `node` into `keys`.
+    /// Every identifier that isn't a modifier goes to `on_key_name`;
+    /// when it returns `false`, the modifiers are reset and parsing stops.
+    fn parse_key_modifiers(
+        node: &SyntaxNode,
+        keys: &mut langtype::Keys,
+        mut on_key_name: impl FnMut(&str, &NodeOrToken, &mut langtype::Keys) -> bool,
+    ) {
         let idents_and_questions: Vec<_> = node
             .children_with_tokens()
             .filter(|n| matches!(n.kind(), SyntaxKind::Identifier | SyntaxKind::Question))
-            // The first identifier is always `keys`
+            // The first identifier is the macro name
             .skip(1)
             .collect();
 
-        for (index, ident_or_question) in idents_and_questions.iter().enumerate() {
-            if ident_or_question.kind() == SyntaxKind::Question {
+        for (index, identifier) in idents_and_questions.iter().enumerate() {
+            if identifier.kind() == SyntaxKind::Question {
                 continue;
             }
-            let identifier = ident_or_question;
-
-            let is_question = || -> bool {
-                matches!(
-                    idents_and_questions.get(index + 1).map(NodeOrToken::kind),
-                    Some(SyntaxKind::Question)
-                )
-            };
+            let is_question = matches!(
+                idents_and_questions.get(index + 1).map(NodeOrToken::kind),
+                Some(SyntaxKind::Question)
+            );
 
             match identifier.as_token().unwrap().text() {
-                "Alt" => {
-                    if is_question() {
-                        keys.ignore_alt = true;
-                    } else {
-                        keys.modifiers.alt = true;
-                    }
-                }
+                "Alt" if is_question => keys.ignore_alt = true,
+                "Alt" => keys.modifiers.alt = true,
                 "Control" => keys.modifiers.control = true,
                 "Meta" => keys.modifiers.meta = true,
-                "Shift" => {
-                    if is_question() {
-                        keys.ignore_shift = true;
-                    } else {
-                        keys.modifiers.shift = true;
-                    }
-                }
+                "Shift" if is_question => keys.ignore_shift = true,
+                "Shift" => keys.modifiers.shift = true,
                 key_name => {
-                    if let Some((key, shiftbehavior)) = lookup_key_name(key_name) {
-                        key_code = Some((
-                            SmolStr::from_iter(core::iter::once(key)),
-                            shiftbehavior,
-                            identifier.clone(),
-                        ))
-                    } else {
-                        // TODO: This should suggest more kinds of close matches
-                        let uppercased = key_name.to_uppercase();
-                        let hint = if lookup_key_name(&uppercased).is_some() {
-                            // common case: @keys(Control+a) instead of @keys(Control+A)
-                            format!("Use uppercase {uppercased} instead")
-                        } else {
-                            format!("Consider using \"{key_name}\"")
-                        };
-                        ctx.diag.push_error(
-                            format!("{key_name} not defined in the Keys namespace\n({hint})"),
-                            identifier,
-                        );
+                    if !on_key_name(key_name, identifier, keys) {
                         keys.modifiers = KeyboardModifiers::default();
                         break;
                     }
                 }
             }
         }
+    }
+
+    pub fn from_at_keys_node(node: syntax_nodes::AtKeys, ctx: &mut LookupCtx) -> Self {
+        let mut keys = langtype::Keys::default();
+
+        let mut key_code: Option<(SmolStr, ShiftBehavior, NodeOrToken)> = None;
+
+        Self::parse_key_modifiers(&node, &mut keys, |key_name, identifier, _| {
+            if let Some((key, shiftbehavior)) = lookup_key_name(key_name) {
+                key_code = Some((
+                    SmolStr::from_iter(core::iter::once(key)),
+                    shiftbehavior,
+                    identifier.clone(),
+                ));
+                true
+            } else {
+                // TODO: This should suggest more kinds of close matches
+                let uppercased = key_name.to_uppercase();
+                let hint = if lookup_key_name(&uppercased).is_some() {
+                    // common case: @keys(Control+a) instead of @keys(Control+A)
+                    format!("Use uppercase {uppercased} instead")
+                } else {
+                    format!("Consider using \"{key_name}\"")
+                };
+                ctx.diag.push_error(
+                    format!("{key_name} not defined in the Keys namespace\n({hint})"),
+                    identifier,
+                );
+                false
+            }
+        });
 
         // Handle localization issues regarding shift per-keycode
         // This only applies to keys that are in the Key namespace
@@ -1821,59 +1823,21 @@ impl Expression {
     ) -> Self {
         let mut keys = langtype::Keys { is_physical: true, ..Default::default() };
 
-        let idents_and_questions: Vec<_> = node
-            .children_with_tokens()
-            .filter(|n| matches!(n.kind(), SyntaxKind::Identifier | SyntaxKind::Question))
-            .skip(1)
-            .collect();
-
-        for (index, ident_or_question) in idents_and_questions.iter().enumerate() {
-            if ident_or_question.kind() == SyntaxKind::Question {
-                continue;
+        Self::parse_key_modifiers(&node, &mut keys, |key_name, identifier, keys| {
+            if let Some(key) = lookup_physical_key_name(key_name) {
+                keys.key = key.into();
+                true
+            } else {
+                ctx.diag.push_error(
+                    format!(
+                        "{key_name} is not supported by @physical-keys\n\
+                        Use a physical key name such as A, Digit1, BackQuote, or LeftArrow"
+                    ),
+                    identifier,
+                );
+                false
             }
-            let identifier = ident_or_question;
-
-            let is_question = || -> bool {
-                matches!(
-                    idents_and_questions.get(index + 1).map(NodeOrToken::kind),
-                    Some(SyntaxKind::Question)
-                )
-            };
-
-            match identifier.as_token().unwrap().text() {
-                "Alt" => {
-                    if is_question() {
-                        keys.ignore_alt = true;
-                    } else {
-                        keys.modifiers.alt = true;
-                    }
-                }
-                "Control" => keys.modifiers.control = true,
-                "Meta" => keys.modifiers.meta = true,
-                "Shift" => {
-                    if is_question() {
-                        keys.ignore_shift = true;
-                    } else {
-                        keys.modifiers.shift = true;
-                    }
-                }
-                key_name => {
-                    if let Some(key) = lookup_physical_key_name(key_name) {
-                        keys.key = key.into();
-                    } else {
-                        ctx.diag.push_error(
-                            format!(
-                                "{key_name} is not supported by @physical-keys\n\
-                                Use a physical key name such as A, Digit1, BackQuote, or LeftArrow"
-                            ),
-                            identifier,
-                        );
-                        keys.modifiers = KeyboardModifiers::default();
-                        break;
-                    }
-                }
-            }
-        }
+        });
 
         if let Some(token) = node.child_token(SyntaxKind::StringLiteral) {
             ctx.diag.push_error(
