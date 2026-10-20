@@ -16,7 +16,7 @@ export component ScrollBar {
     in property <ScrollBarPolicy> policy: ScrollBarPolicy.as-needed;
 
     accessible-label: root.horizontal ? @tr("Horizontal scrollbar") : @tr("Vertical scrollbar");
-    accessible-role: scroll-bar;
+    accessible-role: scrollbar;
     accessible-enabled: root.enabled;
     accessible-value: abs(root.value) / 1px;
     accessible-value-minimum: 0.0;

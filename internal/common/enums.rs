@@ -500,8 +500,6 @@ macro_rules! for_each_enums {
                 /// The role for widget with editable text such as a `LineEdit` or a `TextEdit`.
                 /// This is automatically applied to `TextInput` elements.
                 TextInput,
-                /// The element is similar to the scroll bar in a `ScrollView`.
-                ScrollBar,
                 /// The element is a `Switch` or behaves like one.
                 Switch,
                 /// The element is an item in a `ListView`.
@@ -513,6 +511,8 @@ macro_rules! for_each_enums {
                 /// The element is a window title bar, typically containing the window title and controls
                 /// such as minimize, maximize, and close.
                 WindowTitleBar,
+                /// The element is a scroll bar, like the ones in a `ScrollView`.
+                Scrollbar,
                 // Landmark roles
                 /// Landmark: the header area of the application, typically containing a logo, title, or global navigation.
                 Banner,

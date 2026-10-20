@@ -40,8 +40,8 @@ let instance = TestCase::new().unwrap();
 let v = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Vertical scrollbar").next().unwrap();
 let h = slint_testing::ElementHandle::find_by_accessible_label(&instance, "Horizontal scrollbar").next().unwrap();
 
-assert_eq!(v.accessible_role(), Some(AccessibleRole::ScrollBar));
-assert_eq!(h.accessible_role(), Some(AccessibleRole::ScrollBar));
+assert_eq!(v.accessible_role(), Some(AccessibleRole::Scrollbar));
+assert_eq!(h.accessible_role(), Some(AccessibleRole::Scrollbar));
 assert_eq!(v.accessible_orientation(), Some(Orientation::Vertical));
 assert_eq!(h.accessible_orientation(), Some(Orientation::Horizontal));
 
