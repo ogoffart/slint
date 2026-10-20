@@ -15,7 +15,7 @@ use defmt_rtt as _;
 use embedded_alloc::LlffHeap as Heap;
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{InputPin, OutputPin};
-use embedded_hal::spi::{ErrorType, Operation, SpiBus, SpiDevice};
+use embedded_hal::spi::{SpiBus, SpiDevice};
 use fugit::{Hertz, RateExtU32};
 use hal::dma::{DMAExt, SingleChannel, WriteTarget};
 use hal::gpio::{self, Interrupt as GpioInterrupt};
@@ -28,7 +28,10 @@ use renderer::Rgb565Pixel;
 #[path = "../pico2_st7789/rp_pico2.rs"]
 mod rp_pico2;
 use rp_pico2::hal::{self, Timer, pac, prelude::*, timer::CopyableTimer0};
+#[path = "../pico2_st7789/spi_helpers.rs"]
+mod spi_helpers;
 use slint::platform::{PointerEventButton, WindowEvent, software_renderer as renderer};
+use spi_helpers::{PartialReadBuffer, SharedSpiWithFreq};
 
 const HEAP_SIZE: usize = 400 * 1024;
 static mut HEAP: [u8; HEAP_SIZE] = [0; HEAP_SIZE];
@@ -64,44 +67,6 @@ type SpiPins = (
 type EnabledSpi = hal::Spi<hal::spi::Enabled, pac::SPI1, SpiPins, 8>;
 type SpiRefCell = RefCell<(EnabledSpi, Hertz<u32>)>;
 
-#[derive(Clone)]
-struct SharedSpiWithFreq<CS> {
-    refcell: &'static SpiRefCell,
-    cs: CS,
-    freq: Hertz<u32>,
-}
-
-impl<CS> ErrorType for SharedSpiWithFreq<CS> {
-    type Error = <EnabledSpi as ErrorType>::Error;
-}
-
-impl<CS: OutputPin<Error = Infallible>> SpiDevice for SharedSpiWithFreq<CS> {
-    #[inline]
-    fn transaction(&mut self, operations: &mut [Operation<u8>]) -> Result<(), Self::Error> {
-        let mut borrowed = self.refcell.borrow_mut();
-        if borrowed.1 != self.freq {
-            borrowed.0.flush()?;
-            // the touchscreen and the LCD have different frequencies
-            borrowed.0.set_baudrate(PERI_CLOCK_FREQ, self.freq);
-            borrowed.1 = self.freq;
-        }
-        self.cs.set_low()?;
-        for op in operations {
-            match op {
-                Operation::Read(words) => borrowed.0.read(words),
-                Operation::Write(words) => borrowed.0.write(words),
-                Operation::Transfer(read, write) => borrowed.0.transfer(read, write),
-                Operation::TransferInPlace(words) => borrowed.0.transfer_in_place(words),
-                Operation::DelayNs(_) => unimplemented!(),
-            }?;
-        }
-        borrowed.0.flush()?;
-        drop(borrowed);
-        self.cs.set_high()?;
-        Ok(())
-    }
-}
-
 /// Driver for the ILI9488 behind the serial-to-parallel converter of the
 /// Pico-ResTouch-LCD-3.5.
 ///
@@ -112,11 +77,13 @@ impl<CS: OutputPin<Error = Infallible>> SpiDevice for SharedSpiWithFreq<CS> {
 struct Ili9488<SPI, DC> {
     spi: SPI,
     dc: DC,
+    /// The column range last sent with the column address command
+    columns: Option<(u16, u16)>,
 }
 
 impl<SPI: SpiDevice, DC: OutputPin<Error = Infallible>> Ili9488<SPI, DC> {
     fn new(spi: SPI, dc: DC, delay: &mut impl DelayNs) -> Result<Self, SPI::Error> {
-        let mut this = Self { spi, dc };
+        let mut this = Self { spi, dc, columns: None };
         this.command(0x21, &[])?; // display inversion on (panel is inverted)
         this.command(0xC2, &[0x33])?; // power control 3
         this.command(0xC5, &[0x00, 0x1E, 0x80])?; // VCOM control
@@ -170,7 +137,12 @@ impl<SPI: SpiDevice, DC: OutputPin<Error = Infallible>> Ili9488<SPI, DC> {
     /// Sets the drawing window (inclusive coordinates) and issues the memory
     /// write command. Pixel data can then be streamed with DC high.
     fn set_window(&mut self, xs: u16, ys: u16, xe: u16, ye: u16) -> Result<(), SPI::Error> {
-        self.command(0x2A, &[(xs >> 8) as u8, xs as u8, (xe >> 8) as u8, xe as u8])?;
+        // Every command costs a chip-select cycle, and consecutive lines
+        // usually share the column range
+        if self.columns != Some((xs, xe)) {
+            self.command(0x2A, &[(xs >> 8) as u8, xs as u8, (xe >> 8) as u8, xe as u8])?;
+            self.columns = Some((xs, xe));
+        }
         self.command(0x2B, &[(ys >> 8) as u8, ys as u8, (ye >> 8) as u8, ye as u8])?;
         self.command(0x2C, &[])
     }
@@ -592,16 +564,6 @@ impl<
         while !spi.read().is_err() {}
 
         self.dma = Some(DmaTransfer::Idle(ch, b, spi));
-    }
-}
-
-struct PartialReadBuffer(&'static mut [Rgb565Pixel], core::ops::Range<usize>);
-unsafe impl embedded_dma::ReadBuffer for PartialReadBuffer {
-    type Word = u8;
-
-    unsafe fn read_buffer(&self) -> (*const <Self as embedded_dma::ReadBuffer>::Word, usize) {
-        let act_slice = &self.0[self.1.clone()];
-        (act_slice.as_ptr() as *const u8, act_slice.len() * core::mem::size_of::<Rgb565Pixel>())
     }
 }
 
