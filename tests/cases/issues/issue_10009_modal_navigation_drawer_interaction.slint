@@ -46,7 +46,7 @@ slint_testing::mock_elapsed_time(1);
 assert_eq!(instance.get_selections(), 0);
 assert!(instance.get_is_open());
 
-// The popup offset is relative to the wrapper (#11457).
+// The popup offset is relative to the wrapper.
 slint_testing::send_mouse_click(&instance, 130., 130.);
 assert_eq!(instance.get_selections(), 1);
 assert!(instance.get_selection_synced());
