@@ -779,15 +779,20 @@ impl AndroidWindowAdapter {
             LayoutKey::Consumed => return None,
             LayoutKey::Fallback => map_key_code(key_event.key_code())?,
         };
-        let repeat = key_event.repeat_count() > 0;
-        match key_event.action() {
-            KeyAction::Down if repeat => Some(WindowEvent::KeyPressRepeated { text }),
-            KeyAction::Down => Some(WindowEvent::KeyPressed { text }),
-            KeyAction::Up => Some(WindowEvent::KeyReleased { text }),
-            KeyAction::Multiple if repeat => Some(WindowEvent::KeyPressRepeated { text }),
-            KeyAction::Multiple => Some(WindowEvent::KeyPressed { text }),
-            _ => None,
-        }
+        let event_type = match key_event.action() {
+            KeyAction::Down | KeyAction::Multiple => KeyEventType::KeyPressed,
+            KeyAction::Up => KeyEventType::KeyReleased,
+            _ => return None,
+        };
+        let mut slint_event = KeyEvent::default();
+        slint_event.text = text;
+        slint_event.physical_key = physical_key_name(key_event.scan_code());
+        slint_event.repeat = key_event.repeat_count() > 0;
+        Some(WindowEvent::internal(InternalKeyEvent {
+            key_event: slint_event,
+            event_type,
+            ..Default::default()
+        }))
     }
 
     /// Translate the key event into the Unicode character actually produced by the
@@ -848,6 +853,16 @@ enum LayoutKey {
     Consumed,
     /// The layout has no Unicode for this key; use [`map_key_code`] instead.
     Fallback,
+}
+
+// The Android scan code is the evdev key code, which maps to XKB with a fixed offset of 8.
+fn physical_key_name(scan_code: i32) -> SharedString {
+    if scan_code <= 0 {
+        return SharedString::default();
+    }
+    i_slint_common::physical_key_codes::physical_key_name_from_xkb(scan_code as u32 + 8)
+        .unwrap_or_default()
+        .into()
 }
 
 fn map_key_code(code: android_activity::input::Keycode) -> Option<SharedString> {

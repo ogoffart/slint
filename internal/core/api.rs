@@ -720,7 +720,6 @@ impl Window {
                 self.0.process_mouse_input(MouseEvent::Exit);
                 WindowEventDispatchResult::Accepted
             }
-
             crate::platform::WindowEvent::KeyPressed { text } => self
                 .0
                 .process_key_input(InternalKeyEvent {

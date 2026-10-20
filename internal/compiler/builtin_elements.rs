@@ -1958,6 +1958,7 @@ fn build(l: &mut Loader) {
         /// The keyboard shortcut for this `MenuItem`.
         ///
         /// This property can only be set in a `MenuItem` that is part of a <Link type="MenuBar"/>.
+        /// Only `@keys(..)` shortcuts are supported, not `@physical-keys(..)`.
         in property <keys> shortcut;
         /// When true, a checkmark will be shown next to the title of the `MenuItem`.
         /// \default false

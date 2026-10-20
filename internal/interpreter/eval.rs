@@ -794,6 +794,7 @@ pub fn eval_expression(ctx: &mut EvalContext, expression: &Expression) -> Value 
                 modifiers,
                 ks.ignore_shift,
                 ks.ignore_alt,
+                ks.is_physical,
             )
         }),
         Expression::PropertyReference(mr) => load_property(ctx, mr),

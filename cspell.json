@@ -6,6 +6,7 @@
       "languageId": "rust",
       "words": [
         "AOSP", // Android Open Source Project
+        "Backquote",
         "bbox",
         "bindgen",
         "boxshadowcache",
@@ -15,6 +16,7 @@
         "concat",
         "Consts",
         "desugars",
+        "evdev", // Linux input event device key codes
         "evenodd",
         "FBOs", // plural of FBO (frame buffer object)
         "fontdb",
