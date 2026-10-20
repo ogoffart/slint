@@ -54,7 +54,7 @@ def test_connect_global_callbacks() -> None:
             return self.prefix + ":" + arg
 
     instance = module.App()
-    slint.connect_callbacks(instance.MyGlobal, Adapter("adapter"))
+    instance.MyGlobal.connect_callbacks(Adapter("adapter"))
     assert instance.invoke_global_callback("ok") == "adapter:ok"
 
 
@@ -76,7 +76,7 @@ def test_connect_callbacks_respects_shadowing() -> None:
 
     adapter = Adapter()
     instance = module.App()
-    slint.connect_callbacks(instance.MyGlobal, adapter)
+    instance.MyGlobal.connect_callbacks(adapter)
 
     assert instance.invoke_global_callback("ok") == ""
     assert adapter.calls == []

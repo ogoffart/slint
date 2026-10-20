@@ -90,10 +90,17 @@ def _normalize_prop(name: str) -> str:
 def _build_global_class(compdef: native.ComponentDefinition, global_name: str) -> Any:
     """Build a wrapper class for a Slint global singleton."""
 
-    properties_and_callbacks: dict[str, Any] = {
-        "__slint_global_name__": global_name,
-        "__slint_component_definition__": compdef,
-    }
+    def connect_callbacks(self: Any, instance: Any) -> None:
+        """Binds every method of `instance` that is decorated with `@slint.callback` to the callback
+        of the same name in this global singleton.
+
+        Methods are looked up along the class hierarchy of `instance`, so a subclass that overrides
+        a decorated method with an undecorated one disconnects it.
+        """
+
+        _connect_global_callbacks(self.__instance__, compdef, global_name, instance)
+
+    properties_and_callbacks: dict[str, Any] = {"connect_callbacks": connect_callbacks}
 
     # Add global properties
     for prop_name in compdef.global_properties(global_name):
@@ -175,31 +182,10 @@ def _build_class(
                 callback_info = getattr(value, "slint.callback")
                 name = callback_info["name"]
 
-                is_async = getattr(value, "slint.async", False)
-                if is_async:
-                    if "global_name" in callback_info:
-                        global_name = callback_info["global_name"]
-                        is_void = compdef.global_callback_returns_void(
-                            global_name, name
-                        )
-                        if is_void is None:
-                            raise AttributeError(
-                                f"Callback '{name}' in global '{global_name}' cannot be used with a callback decorator for an async function, as it is not declared in Slint component"
-                            )
-                        if not is_void:
-                            raise RuntimeError(
-                                f"Callback '{name}' in global '{global_name}' cannot be used with a callback decorator for an async function, as it doesn't return void"
-                            )
-                    else:
-                        is_void = compdef.callback_returns_void(name)
-                        if is_void is None:
-                            raise AttributeError(
-                                f"Callback '{name}' cannot be used with a callback decorator for an async function, as it is not declared in Slint component"
-                            )
-                        if not is_void:
-                            raise RuntimeError(
-                                f"Callback '{name}' cannot be used with a callback decorator for an async function, as it doesn't return void"
-                            )
+                if getattr(value, "slint.async", False):
+                    _check_async_callback_returns_void(
+                        compdef, name, callback_info.get("global_name")
+                    )
 
                 def mk_callback(
                     self: Any, callback: typing.Callable[..., Any]
@@ -559,47 +545,37 @@ def callback(
         return lambda callback: _callback_decorator(callback, info)
 
 
-def _decorated_callbacks(
-    instance: Any,
-) -> typing.Iterator[
-    tuple[str, typing.Dict[str, Any], bool, typing.Callable[..., Any]]
-]:
-    callbacks: list[tuple[str, typing.Dict[str, Any], bool]] = []
-    seen_attrs: set[str] = set()
-
-    for cls in type(instance).__mro__:
-        for attr_name, attr in cls.__dict__.items():
-            if attr_name in seen_attrs:
-                continue
-
-            seen_attrs.add(attr_name)
-
-            if hasattr(attr, "slint.callback"):
-                callbacks.append(
-                    (
-                        attr_name,
-                        getattr(attr, "slint.callback"),
-                        getattr(attr, "slint.async", False),
-                    )
-                )
-
-    for attr_name, callback_info, is_async in callbacks:
-        yield attr_name, callback_info, is_async, getattr(instance, attr_name)
-
-
-def connect_callbacks(global_singleton: Any, instance: Any) -> None:
-    """Connect decorated callbacks from ``instance`` to ``global_singleton``."""
-
-    global_name = getattr(global_singleton, "__slint_global_name__", None)
-    compdef = getattr(global_singleton, "__slint_component_definition__", None)
-    slint_instance = getattr(global_singleton, "__instance__", None)
-
-    if global_name is None or compdef is None or slint_instance is None:
-        raise TypeError(
-            "connect_callbacks() expects a Slint global singleton as first argument"
+def _check_async_callback_returns_void(
+    compdef: native.ComponentDefinition, name: str, global_name: str | None
+) -> None:
+    if global_name is None:
+        is_void = compdef.callback_returns_void(name)
+        where = f"Callback '{name}'"
+    else:
+        is_void = compdef.global_callback_returns_void(global_name, name)
+        where = f"Callback '{name}' in global '{global_name}'"
+    if is_void is None:
+        raise AttributeError(
+            f"{where} cannot be used with a callback decorator for an async function, as it is not declared in Slint component"
+        )
+    if not is_void:
+        raise RuntimeError(
+            f"{where} cannot be used with a callback decorator for an async function, as it doesn't return void"
         )
 
-    for attr_name, callback_info, is_async, callback in _decorated_callbacks(instance):
+
+def _connect_global_callbacks(
+    slint_instance: native.ComponentInstance,
+    compdef: native.ComponentDefinition,
+    global_name: str,
+    instance: Any,
+) -> None:
+    cls = type(instance)
+    for attr_name in dir(cls):
+        attr = getattr(cls, attr_name)
+        if not hasattr(attr, "slint.callback"):
+            continue
+        callback_info = getattr(attr, "slint.callback")
         callback_name = callback_info["name"]
         callback_global_name = callback_info.get("global_name")
         if callback_global_name is not None and callback_global_name != global_name:
@@ -607,18 +583,12 @@ def connect_callbacks(global_singleton: Any, instance: Any) -> None:
                 f"Callback '{callback_name}' is declared for global '{callback_global_name}', not '{global_name}'"
             )
 
-        if is_async:
-            is_void = compdef.global_callback_returns_void(global_name, callback_name)
-            if is_void is None:
-                raise AttributeError(
-                    f"Callback '{callback_name}' in global '{global_name}' cannot be used with a callback decorator for an async function, as it is not declared in Slint component"
-                )
-            if not is_void:
-                raise RuntimeError(
-                    f"Callback '{callback_name}' in global '{global_name}' cannot be used with a callback decorator for an async function, as it doesn't return void"
-                )
+        if getattr(attr, "slint.async", False):
+            _check_async_callback_returns_void(compdef, callback_name, global_name)
 
-        slint_instance.set_global_callback(global_name, callback_name, callback)
+        slint_instance.set_global_callback(
+            global_name, callback_name, getattr(instance, attr_name)
+        )
 
 
 def set_xdg_app_id(app_id: str) -> None:
@@ -758,7 +728,6 @@ __all__ = [
     "TimerMode",
     "_load_file_checked",
     "callback",
-    "connect_callbacks",
     "init_translations",
     "language",
     "load_file",

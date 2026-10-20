@@ -217,7 +217,8 @@ The `@slint.callback()` decorator accepts a `name` argument, if the name of the 
 callback in the `.slint` file. Similarly, a `global_name` argument can be used to bind a method to a callback in a global
 singleton.
 
-You can also connect all callback methods from a separate object to a global singleton:
+To implement the callbacks of a global singleton in a separate class, decorate its methods and
+call `connect_callbacks` on the global singleton with an instance of that class:
 
 ```python
 class Adapter:
@@ -226,7 +227,7 @@ class Adapter:
         print(value)
 
 component = slint.loader.my_component.MyComponent()
-slint.connect_callbacks(component.MyGlobal, Adapter())
+component.MyGlobal.connect_callbacks(Adapter())
 ```
 
 ### Type Mappings
