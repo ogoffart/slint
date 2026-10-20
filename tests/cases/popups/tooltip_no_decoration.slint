@@ -6,6 +6,8 @@ export component TestCase {
     height: 140px;
 
     in-out property <bool> tooltip-created;
+    in-out property <length> tooltip-width;
+    in-out property <length> tooltip-height;
 
     Rectangle {
         x: 10px;
@@ -14,7 +16,7 @@ export component TestCase {
         height: 40px;
 
         Tooltip {
-            no-frame: true;
+            no-decoration: true;
 
             Rectangle {
                 width: 100px;
@@ -24,6 +26,8 @@ export component TestCase {
 
                 init => {
                     root.tooltip-created = true;
+                    root.tooltip-width = self.width;
+                    root.tooltip-height = self.height;
                 }
             }
         }
@@ -44,6 +48,8 @@ instance.window().dispatch_event(WindowEvent::PointerMoved {
 slint_testing::mock_elapsed_time(600);
 
 assert!(instance.get_tooltip_created());
+assert_eq!(instance.get_tooltip_width(), 100.0);
+assert_eq!(instance.get_tooltip_height(), 50.0);
 ```
 
 */

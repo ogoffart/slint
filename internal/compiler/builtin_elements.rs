@@ -3467,6 +3467,7 @@ fn build(l: &mut Loader) {
         /// ## Custom Content
         ///
         /// For richer tooltips, omit `text` and provide your own layout inside a single child element.
+        /// Set `no-decoration` to `true` when that content draws its own background and border.
         ///
         ///
         /// ```slint playground
@@ -3533,8 +3534,9 @@ fn build(l: &mut Loader) {
             /// Don't set this property when using custom content.
             in property <styled-text> text;
 
-            /// If true, disables the style-provided tooltip frame, background, border, and padding.
-            in property <bool> no-frame;
+            /// Hides the style's background and border around custom content,
+            /// for content that draws its own frame.
+            in property <bool> no-decoration;
         }
     }
 
