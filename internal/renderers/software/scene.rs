@@ -466,6 +466,8 @@ pub struct TextureExtra {
     pub colorize: Color,
     pub alpha: u8,
     pub rotation: RenderingRotation,
+    /// Bilinear filtering instead of nearest neighbor when scaling
+    pub smooth: bool,
 }
 
 impl TextureExtra {
@@ -521,6 +523,7 @@ impl TextureExtra {
                 colorize: texture.colorize.unwrap_or_default(),
                 alpha: texture.alpha,
                 rotation: texture.rotation,
+                smooth: texture.smooth,
                 dx: Fixed::try_from_fixed(dx).ok()?,
                 dy: Fixed::try_from_fixed(dy).ok()?,
                 off_x: Fixed::try_from_fixed(dx * offset.x).ok()?,
