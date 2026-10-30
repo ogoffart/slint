@@ -1128,7 +1128,6 @@ pub struct TextInput {
     pub cursor_visible: Property<bool>,
     pub has_focus: Property<bool>,
     pub enabled: Property<bool>,
-    pub focus_on_click: Property<bool>,
     pub focus_on_tab_navigation: Property<bool>,
     pub accepted: Callback<VoidArg>,
     pub cursor_position_changed: Callback<PointArg>,
@@ -1584,14 +1583,8 @@ impl Item for TextInput {
                 if !self.enabled() {
                     return FocusEventResult::FocusIgnored;
                 }
-                match reason {
-                    FocusReason::TabNavigation if !self.focus_on_tab_navigation() => {
-                        return FocusEventResult::FocusIgnored;
-                    }
-                    FocusReason::PointerClick if !self.focus_on_click() => {
-                        return FocusEventResult::FocusIgnored;
-                    }
-                    _ => (),
+                if *reason == FocusReason::TabNavigation && !self.focus_on_tab_navigation() {
+                    return FocusEventResult::FocusIgnored;
                 }
                 self.has_focus.set(true);
                 self.show_cursor(window_adapter);
@@ -2625,8 +2618,7 @@ impl TextInput {
         window_adapter.renderer().text_input_byte_offset_for_position(self, self_rc, pos)
     }
 
-    /// When pressing the mouse (or releasing the finger, on android) we should take the focus if we don't have it already,
-    /// unless `focus-on-click` is false.
+    /// When pressing the mouse (or releasing the finger, on android) we should take the focus if we don't have it already.
     /// Setting the focus will show the virtual keyboard, otherwise we should make sure that the keyboard is shown if it was hidden by the user
     fn ensure_focus_and_ime(
         self: Pin<&Self>,
@@ -2634,13 +2626,11 @@ impl TextInput {
         self_rc: &ItemRc,
     ) {
         if !self.has_focus() {
-            if self.focus_on_click() {
-                WindowInner::from_pub(window_adapter.window()).set_focus_item(
-                    self_rc,
-                    true,
-                    FocusReason::PointerClick,
-                );
-            }
+            WindowInner::from_pub(window_adapter.window()).set_focus_item(
+                self_rc,
+                true,
+                FocusReason::PointerClick,
+            );
         } else if !self.read_only()
             && let Some(w) = window_adapter.internal(crate::InternalToken)
         {
