@@ -142,6 +142,9 @@ fn process_tabwidget(
     let num_tabs =
         crate::layout::create_new_prop(elem, SmolStr::new_static("num-tabs"), Type::Int32);
     let current_index = NamedReference::new(elem, SmolStr::new_static("current-index"));
+    let content_ref = |prop: &str| {
+        Expression::PropertyReference(NamedReference::new(elem, format_smolstr!("content-{prop}")))
+    };
 
     // The index of the first tab of the child being lowered
     let mut offset = Expression::NumberLiteral(0.0, Unit::None);
@@ -163,7 +166,7 @@ fn process_tabwidget(
             .borrow_mut()
             .property_declarations
             .insert(SmolStr::new_static("title"), Type::String.into());
-        for prop in ["row", "col", "rowspan", "colspan"] {
+        for prop in ["x", "y", "width", "height", "row", "col", "rowspan", "colspan"] {
             let old = child.borrow_mut().take_binding(prop);
             if let Some(old) = old {
                 diag.push_error(
@@ -173,11 +176,13 @@ fn process_tabwidget(
             }
         }
 
-        let repeated = child.borrow_mut().repeated.take();
+        let mut repeated = child.borrow_mut().repeated.take();
+        if let Some(repeated) = &mut repeated {
+            share_model(elem, repeated, tab_n);
+        }
         // The `if` or `for` moves to a wrapper that is the grid cell. The wrapper only takes
         // the minimum size of the Tab, so the Tab fills the content area like a static one.
-        let repeated_panel = repeated.map(|mut repeated| {
-            share_model(elem, &mut repeated, tab_n);
+        let repeated_panel = repeated.clone().map(|repeated| {
             let repeated_panel = Element::make_rc(Element {
                 id: format_smolstr!("{}-panel{}", elem.borrow().id, tab_n),
                 base_type: empty_type.clone(),
@@ -191,10 +196,7 @@ fn process_tabwidget(
         });
 
         let geometry = match &repeated_panel {
-            None => ["x", "y", "width", "height"].map(|prop| {
-                let content = NamedReference::new(elem, format_smolstr!("content-{prop}"));
-                (prop, Expression::PropertyReference(content))
-            }),
+            None => ["x", "y", "width", "height"].map(|prop| (prop, content_ref(prop))),
             Some(repeated_panel) => {
                 let mut panel = repeated_panel.borrow_mut();
                 for prop in ["row", "col"] {
@@ -224,18 +226,10 @@ fn process_tabwidget(
             }
         };
         for (prop, value) in geometry {
-            let old = child.borrow_mut().set_binding(prop.into(), value.into());
-            if let Some(old) = old {
-                diag.push_error(
-                    format!("The property '{prop}' cannot be set for Tabs inside a TabWidget"),
-                    &old,
-                );
-            }
+            child.borrow_mut().set_binding(prop.into(), value.into());
         }
 
-        let is_for = repeated_panel.as_ref().is_some_and(|p| {
-            p.borrow().repeated.as_ref().is_some_and(|r| !r.is_conditional_element)
-        });
+        let is_for = repeated.as_ref().is_some_and(|repeated| !repeated.is_conditional_element);
         let index_in_child = |repeated_element: &ElementRc| {
             if is_for {
                 add_expression(
@@ -292,7 +286,7 @@ fn process_tabwidget(
             id: format_smolstr!("{}-tab{}", elem.borrow().id, tab_n),
             base_type: tab_impl.clone(),
             enclosing_component: elem.borrow().enclosing_component.clone(),
-            repeated: repeated_panel.as_ref().and_then(|p| p.borrow().repeated.clone()),
+            repeated: repeated.clone(),
             ..Default::default()
         });
         let (title, tab_index, count) = match &repeated_panel {
@@ -306,7 +300,7 @@ fn process_tabwidget(
             Some(repeated_panel) => {
                 check_title_is_only_bound(&child, diag);
                 let title = repeated_tab_title(&child, repeated_panel, &tab, diag);
-                let count = repeated_panel.borrow().repeated.as_ref().unwrap().length_expression();
+                let count = repeated.as_ref().unwrap().length_expression();
                 let count_prop = crate::layout::create_new_prop(
                     elem,
                     format_smolstr!("tab-count-{tab_n}"),
@@ -416,14 +410,7 @@ fn process_tabwidget(
             ..Default::default()
         });
         for prop in ["x", "y", "width", "height"] {
-            grid.borrow_mut().set_binding(
-                prop.into(),
-                Expression::PropertyReference(NamedReference::new(
-                    elem,
-                    format_smolstr!("content-{prop}"),
-                ))
-                .into(),
-            );
+            grid.borrow_mut().set_binding(prop.into(), content_ref(prop).into());
         }
         grid
     });
