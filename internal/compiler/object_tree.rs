@@ -1709,6 +1709,26 @@ pub struct RepeatedElementInfo {
     pub is_listview: Option<ListViewInfo>,
 }
 
+impl RepeatedElementInfo {
+    /// The number of instances: `cond ? 1 : 0` for a conditional element, else the model length.
+    pub fn length_expression(&self) -> Expression {
+        if self.is_conditional_element {
+            Expression::Condition {
+                condition: Box::new(self.model.clone()),
+                true_expr: Box::new(Expression::NumberLiteral(1., Unit::None)),
+                false_expr: Box::new(Expression::NumberLiteral(0., Unit::None)),
+                source_location: None,
+            }
+        } else {
+            Expression::FunctionCall {
+                function: Callable::Builtin(crate::builtin_functions::BuiltinFunction::ArrayLength),
+                arguments: vec![self.model.clone()],
+                source_location: None,
+            }
+        }
+    }
+}
+
 /// Struct for a match element that later is resolved into standard conditional elements
 pub struct MatchElementInfo {
     /// The match element node, used for diagnostics related to the match element as a whole

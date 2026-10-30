@@ -1005,52 +1005,15 @@ impl GridLayout {
                 );
 
                 // Update cumulative position for the next child
-                if is_nested_repeater {
-                    // Inner repeater: adds model.length() items to the position.
-                    // For a conditional `if cond: element`, the model is a boolean expression,
-                    // so the length is `cond ? 1 : 0`, not `ArrayLength(cond)`.
-                    let (model_expr, is_conditional) = {
-                        let b = child.borrow();
-                        let r = b.repeated.as_ref().unwrap();
-                        (r.model.clone(), r.is_conditional_element)
-                    };
-                    let len_expr = if is_conditional {
-                        Expression::Condition {
-                            condition: Box::new(model_expr),
-                            true_expr: Box::new(Expression::NumberLiteral(1., Unit::None)),
-                            false_expr: Box::new(Expression::NumberLiteral(0., Unit::None)),
-                            source_location: None,
-                        }
-                    } else {
-                        Expression::FunctionCall {
-                            function: Callable::Builtin(BuiltinFunction::ArrayLength),
-                            arguments: vec![model_expr],
-                            source_location: None,
-                        }
-                    };
-                    cumulative_pos = Some(if let Some(prev) = cumulative_pos.take() {
-                        Expression::BinaryExpression {
-                            lhs: Box::new(prev),
-                            rhs: Box::new(len_expr),
-                            op: '+',
-                            source_location: None,
-                        }
-                    } else {
-                        len_expr
-                    });
+                let len_expr = if is_nested_repeater {
+                    child.borrow().repeated.as_ref().unwrap().length_expression()
                 } else {
-                    // Static child: adds 1 to the position
-                    cumulative_pos = Some(if let Some(prev) = cumulative_pos.take() {
-                        Expression::BinaryExpression {
-                            lhs: Box::new(prev),
-                            rhs: Box::new(Expression::NumberLiteral(1., Unit::None)),
-                            op: '+',
-                            source_location: None,
-                        }
-                    } else {
-                        Expression::NumberLiteral(1., Unit::None)
-                    });
-                }
+                    Expression::NumberLiteral(1., Unit::None)
+                };
+                cumulative_pos = Some(match cumulative_pos.take() {
+                    Some(prev) => crate::builtin_macros::add_expression(prev, len_expr),
+                    None => len_expr,
+                });
 
                 if is_nested_repeater {
                     children_layout_items.push(RowChildTemplate::Repeated {

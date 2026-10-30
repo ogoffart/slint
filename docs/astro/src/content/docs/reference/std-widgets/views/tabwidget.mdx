@@ -29,7 +29,7 @@ export component Example inherits Window {
 `TabWidget` is a container for a set of tabs. It can only have `Tab` elements as children and only one tab will be visible at
 a time.
 
-Wrap a `Tab` in `if` or `for` to add and remove tabs at run-time:
+Wrap a `Tab` in `if` or `for` to add and remove tabs at runtime:
 
 ```slint
 import { TabWidget } from "std-widgets.slint";
@@ -56,8 +56,9 @@ Set it with a binding: assigning it, or changing it in a state, is an error.
 ### current-index
 <SlintProperty typeName="int" propName="current-index" defaultValue="0">
 The index of the currently visible tab.
+It counts the tabs in document order, so it doesn't follow a tab when `if` or `for` adds or removes tabs before it.
 When `if` or `for` removes tabs so that the index no longer refers to a tab, the last tab becomes current.
-It becomes `-1` when no tab is left.
+It becomes `-1` when no tab is left, and `0` again when a tab comes back.
 
 ```slint "current-index: 1;"
 TabWidget {

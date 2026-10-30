@@ -8,6 +8,7 @@
 //! Must be done before inlining and many other passes because the lowered code must
 //! be further inlined as it may expand to a native widget that needs inlining
 
+use crate::builtin_macros::{add_expression, min_max_expression};
 use crate::diagnostics::BuildDiagnostics;
 use crate::element_type::ElementType;
 use crate::expression_tree::{
@@ -237,7 +238,7 @@ fn process_tabwidget(
         });
         let index_in_child = |repeated_element: &ElementRc| {
             if is_for {
-                add(
+                add_expression(
                     offset.clone(),
                     Expression::RepeaterIndexReference { element: Rc::downgrade(repeated_element) },
                 )
@@ -305,7 +306,7 @@ fn process_tabwidget(
             Some(repeated_panel) => {
                 check_title_is_only_bound(&child, diag);
                 let title = repeated_tab_title(&child, repeated_panel, &tab, diag);
-                let count = tab_count(&repeated_panel.borrow());
+                let count = repeated_panel.borrow().repeated.as_ref().unwrap().length_expression();
                 let count_prop = crate::layout::create_new_prop(
                     elem,
                     format_smolstr!("tab-count-{tab_n}"),
@@ -336,7 +337,17 @@ fn process_tabwidget(
         }
         tabs.push(tab);
 
-        offset = add(offset, count);
+        offset = add_expression(offset, count);
+        if !matches!(offset, Expression::NumberLiteral(..)) {
+            // One property per running sum, so that the tabs and the tab bar don't repeat the chain
+            let offset_prop = crate::layout::create_new_prop(
+                elem,
+                format_smolstr!("tab-offset-{tab_n}"),
+                Type::Int32,
+            );
+            elem.borrow_mut().set_binding(offset_prop.name().clone(), offset.into());
+            offset = Expression::PropertyReference(offset_prop);
+        }
         match repeated_panel {
             Some(repeated_panel) => repeated_panels.push(repeated_panel),
             None => static_panels.push(child),
@@ -422,7 +433,7 @@ fn process_tabwidget(
             .iter()
             .chain(&grid)
             .map(|x| Expression::PropertyReference(NamedReference::new(x, prop.into())))
-            .reduce(|lhs, rhs| crate::builtin_macros::min_max_expression(lhs, rhs, MinMaxOp::Max))
+            .reduce(|lhs, rhs| min_max_expression(lhs, rhs, MinMaxOp::Max))
         {
             elem.borrow_mut().set_binding(format_smolstr!("content-{prop}"), expr.into());
         }
@@ -430,40 +441,6 @@ fn process_tabwidget(
 
     elem.borrow_mut().children =
         std::iter::once(tabbar).chain(static_panels).chain(grid).chain(timers).collect();
-}
-
-fn add(lhs: Expression, rhs: Expression) -> Expression {
-    match (&lhs, &rhs) {
-        (
-            Expression::NumberLiteral(lhs, Unit::None),
-            Expression::NumberLiteral(rhs, Unit::None),
-        ) => Expression::NumberLiteral(lhs + rhs, Unit::None),
-        _ => Expression::BinaryExpression {
-            lhs: lhs.into(),
-            rhs: rhs.into(),
-            op: '+',
-            source_location: None,
-        },
-    }
-}
-
-/// The number of tabs that the `if` or `for` of `repeated_panel` creates.
-fn tab_count(repeated_panel: &Element) -> Expression {
-    let repeated = repeated_panel.repeated.as_ref().unwrap();
-    if repeated.is_conditional_element {
-        Expression::Condition {
-            condition: repeated.model.clone().into(),
-            true_expr: Expression::NumberLiteral(1.0, Unit::None).into(),
-            false_expr: Expression::NumberLiteral(0.0, Unit::None).into(),
-            source_location: None,
-        }
-    } else {
-        Expression::FunctionCall {
-            function: Callable::Builtin(crate::builtin_functions::BuiltinFunction::ArrayLength),
-            arguments: vec![repeated.model.clone()],
-            source_location: None,
-        }
-    }
 }
 
 /// Moves the model of an `if` or `for` into a property of the TabWidget.

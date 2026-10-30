@@ -757,6 +757,23 @@ fn to_debug_string(
     }
 }
 
+/// `lhs + rhs`, folded when one side is a unitless number literal and the other is zero or a literal too.
+pub fn add_expression(lhs: Expression, rhs: Expression) -> Expression {
+    match (&lhs, &rhs) {
+        (Expression::NumberLiteral(l, Unit::None), Expression::NumberLiteral(r, Unit::None)) => {
+            Expression::NumberLiteral(l + r, Unit::None)
+        }
+        (Expression::NumberLiteral(l, Unit::None), _) if *l == 0. => rhs,
+        (_, Expression::NumberLiteral(r, Unit::None)) if *r == 0. => lhs,
+        _ => Expression::BinaryExpression {
+            lhs: lhs.into(),
+            rhs: rhs.into(),
+            op: '+',
+            source_location: None,
+        },
+    }
+}
+
 /// Generate an expression which is like `min(lhs, rhs)` if op is '<' or `max(lhs, rhs)` if op is '>'.
 /// counter is an unique id.
 /// The rhs and lhs of the expression must have the same numerical type
