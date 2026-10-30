@@ -143,21 +143,21 @@ macro_rules! for_each_enums {
                 Ignore,
             }
 
-            /// The kind of the standard menu item. Sets predefined shortcuts and titles of the standard menu items.
+            /// The kind of a `StandardMenuItem`. Each kind sets the title and the keyboard shortcut of the menu item.
             enum StandardMenuItemKind {
-                /// Copy selection to the clipboard (Ctrl/Cmd+c)
+                /// Copy the selection to the clipboard (`Control + C`)
                 Copy,
-                /// Cut selection to the clipboard (Ctrl/Cmd+x)
+                /// Cut the selection to the clipboard (`Control + X`)
                 Cut,
-                /// Paste selection from the clipboard (Ctrl/Cmd+v)
+                /// Paste the clipboard content (`Control + V`)
                 Paste,
-                /// Select all contents (Ctrl/Cmd+a)
+                /// Select all contents (`Control + A`)
                 SelectAll,
-                /// Undo last action (Ctrl/Cmd+z)
+                /// Undo the last action (`Control + Z`)
                 Undo,
-                /// Redo last action (Ctrl/Cmd+Shift+z)
+                /// Redo the last undone action (`Control + Shift + Z`, `Control + Y` on Windows)
                 Redo,
-                /// Quit the application (Ctrl/Cmd+q)
+                /// Quit the application (`Control + Q`)
                 Quit,
             }
 

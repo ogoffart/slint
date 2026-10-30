@@ -2014,14 +2014,38 @@ fn build(l: &mut Loader) {
     }
 
     element! {
-        /// A `StandardMenuItem` represents a standard menu item like 'Cut', 'Copy', 'Paste'.
+        /// A `StandardMenuItem` is a menu entry for a common action such as Copy, Paste, or Undo.
+        /// It must be a child of a `Menu` element.
+        /// Use the `kind` property to pick the action, and Slint sets the title and, in a <Link type="MenuBar" />, the keyboard shortcut.
+        /// A `quit` item in a <Link type="MenuBar" /> also gets the `quit` <Link type="MenuItemRole" />.
+        ///
+        /// The title is translated like `@tr("StandardMenuItem" => "Copy")`,
+        /// so add it to the translation files of your application to translate it (see <Link type="translations" />).
+        ///
+        /// ```slint
+        /// export component Example inherits Window {
+        ///     MenuBar {
+        ///         Menu {
+        ///             title: @tr("Edit");
+        ///             StandardMenuItem {
+        ///                 kind: copy;
+        ///                 activated => { debug("copy"); }
+        ///             }
+        ///             StandardMenuItem {
+        ///                 kind: paste;
+        ///                 enabled: false;
+        ///             }
+        ///         }
+        ///     }
+        /// }
+        /// ```
         @is_non_item_type @disallow_global_types_as_child_elements
         StandardMenuItem {
-            /// The kind of this menu item
-            in property <StandardMenuItemKind> kind;
-            /// Invoked when the menu item is activated.
+            /// The action this menu item stands for. It must be set to a constant.
+            in property <StandardMenuItemKind> kind: computed;
+            /// Invoked when the menu entry is activated.
             callback activated;
-            /// Enable or disable the `StandardMenuItem`
+            /// When disabled, the menu entry can be selected but not activated.
             in property <bool> enabled: true;
         }
     }
@@ -2081,11 +2105,13 @@ fn build(l: &mut Loader) {
         ///         }
         ///         Menu {
         ///             title: @tr("Edit");
-        ///             MenuItem {
-        ///                 title: @tr("Copy");
+        ///             StandardMenuItem {
+        ///                 kind: copy;
+        ///                 activated => { edit-copy(); }
         ///             }
-        ///             MenuItem {
-        ///                 title: @tr("Paste");
+        ///             StandardMenuItem {
+        ///                 kind: paste;
+        ///                 activated => { edit-paste(); }
         ///             }
         ///             MenuSeparator {}
         ///             Menu {
@@ -2105,6 +2131,8 @@ fn build(l: &mut Loader) {
         ///
         ///     callback file-new();
         ///     callback file-open();
+        ///     callback edit-copy();
+        ///     callback edit-paste();
         ///
         ///     // ... actual window content goes here
         /// }

@@ -100,15 +100,15 @@
 use crate::builtin_functions::BuiltinFunction;
 use crate::diagnostics::{BuildDiagnostics, Spanned};
 use crate::element_type::{ElementType, PropertyLookupMode};
-use crate::expression_tree::{Callable, Expression, NamedReference};
+use crate::expression_tree::{BindingExpression, Callable, Expression, NamedReference};
+use crate::expression_types::Unit;
 use crate::langtype::{KeyboardModifiers, Keys, Type};
 use crate::object_tree::*;
+use crate::typeregister::BUILTIN;
 use core::cell::RefCell;
 use i_slint_common::MENU_SEPARATOR_PLACEHOLDER_TITLE;
 use smol_str::{SmolStr, format_smolstr};
-use std::collections::HashMap;
 use std::rc::{Rc, Weak};
-use std::sync::LazyLock;
 
 const HEIGHT: &str = "height";
 const ENTRIES: &str = "entries";
@@ -123,6 +123,9 @@ struct UsefulMenuComponents {
     empty: ElementType,
     menu_entry: Type,
     menu_item_element: ElementType,
+    /// The `@tr` context and domain of the titles of `StandardMenuItem`s
+    translation_context: SmolStr,
+    translation_domain: SmolStr,
 }
 
 pub async fn lower_menus(
@@ -183,6 +186,16 @@ pub async fn lower_menus(
         empty: type_loader.global_type_registry.borrow().empty_type(),
         menu_entry: type_loader.global_type_registry.borrow().lookup("MenuEntry"),
         menu_item_element,
+        translation_context: match type_loader.compiler_config.default_translation_context {
+            crate::DefaultTranslationContext::ComponentName => "StandardMenuItem".into(),
+            crate::DefaultTranslationContext::None => SmolStr::default(),
+        },
+        translation_domain: type_loader
+            .compiler_config
+            .translation_domain
+            .as_deref()
+            .map(SmolStr::new)
+            .unwrap_or_default(),
     };
     assert!(matches!(&useful_menu_component.menu_entry, Type::Struct(..)));
 
@@ -659,6 +672,108 @@ pub fn remove_root_menus(component: &Rc<Component>) {
     });
 }
 
+/// Set the `title`, `shortcut` and `role` bindings of a `StandardMenuItem` from its `kind`,
+/// so that it can be lowered like a plain `MenuItem`.
+///
+/// The shortcut and the role are only set in a `MenuBar`, because `MenuItem` only supports them there.
+fn lower_standard_menu_item(
+    element: &ElementRc,
+    in_menubar: bool,
+    components: &UsefulMenuComponents,
+    diag: &mut BuildDiagnostics,
+) {
+    let Some(kind) = element.borrow_mut().take_binding("kind") else {
+        diag.push_error(
+            "The 'kind' property of a StandardMenuItem must be set, for example to 'StandardMenuItemKind.copy'".into(),
+            &*element.borrow(),
+        );
+        return;
+    };
+    let Expression::EnumerationValue(value) = kind.expression.ignore_debug_hooks() else {
+        diag.push_error(
+            "The 'kind' property of a StandardMenuItem must be a constant, for example 'StandardMenuItemKind.copy'".into(),
+            &kind,
+        );
+        return;
+    };
+    let kind_name = value.enumeration.values[value.value].as_str();
+    let (title, shortcut) = standard_menu_item_defaults(kind_name);
+    let span = kind.to_source_location();
+    let title = Expression::FunctionCall {
+        function: BuiltinFunction::Translate.into(),
+        arguments: vec![
+            Expression::StringLiteral(title.into()),
+            Expression::StringLiteral(components.translation_context.clone()),
+            Expression::StringLiteral(components.translation_domain.clone()),
+            Expression::Array { element_ty: Type::String, values: vec![] },
+            Expression::NumberLiteral(1., Unit::None),
+            Expression::StringLiteral(SmolStr::default()),
+        ],
+        source_location: Some(span.clone()),
+    };
+    let mut element = element.borrow_mut();
+    element.set_binding("title".into(), BindingExpression::new_with_span(title, span.clone()));
+    if in_menubar {
+        element.set_binding(
+            "shortcut".into(),
+            BindingExpression::new_with_span(shortcut, span.clone()),
+        );
+        if kind_name == "quit" {
+            let role = Expression::EnumerationValue(
+                BUILTIN.enums.MenuItemRole.clone().try_value_from_string("quit").unwrap(),
+            );
+            element.set_binding("role".into(), BindingExpression::new_with_span(role, span));
+        }
+    }
+}
+
+/// The title and the shortcut of a `StandardMenuItemKind` value
+fn standard_menu_item_defaults(kind: &str) -> (&'static str, Expression) {
+    let control_shift = |key: &str, shift: bool| {
+        Expression::Keys(Keys {
+            key: key.into(),
+            modifiers: KeyboardModifiers { control: true, shift, ..Default::default() },
+            ..Default::default()
+        })
+    };
+    let control = |key: &str| control_shift(key, false);
+    match kind {
+        "copy" => ("Copy", control("c")),
+        "cut" => ("Cut", control("x")),
+        "paste" => ("Paste", control("v")),
+        "select-all" => ("Select All", control("a")),
+        "undo" => ("Undo", control("z")),
+        "redo" => (
+            "Redo",
+            // Windows applications use Control+Y, the other platforms Control+Shift+Z.
+            Expression::Condition {
+                condition: Box::new(Expression::BinaryExpression {
+                    lhs: Box::new(Expression::FunctionCall {
+                        function: BuiltinFunction::DetectOperatingSystem.into(),
+                        arguments: vec![],
+                        source_location: None,
+                    }),
+                    rhs: Box::new(Expression::EnumerationValue(
+                        BUILTIN
+                            .enums
+                            .OperatingSystemType
+                            .clone()
+                            .try_value_from_string("windows")
+                            .unwrap(),
+                    )),
+                    op: '=',
+                    source_location: None,
+                }),
+                true_expr: Box::new(control("y")),
+                false_expr: Box::new(control_shift("z", true)),
+                source_location: None,
+            },
+        ),
+        "quit" => ("Quit", control("q")),
+        _ => unreachable!("unknown StandardMenuItemKind value '{kind}'"),
+    }
+}
+
 /// Lower the MenuItem's and Menu's to either
 ///  - `entries` and `activated` and `sub-menu` properties/callback, in which cases it returns None
 ///  - or a Component which is a tree of MenuItem, in which case returns the component that is within the enclosing component's menu_item_trees
@@ -718,15 +833,7 @@ fn lower_menu_items(
                     );
                 }
                 if element.borrow().base_type.type_name() == Some("StandardMenuItem") {
-                    if element.borrow().binding("kind").is_none() {
-                        diag.push_error(
-                            "StandardMenuItem must have a binding set for its 'kind' property"
-                                .into(),
-                            &*element.borrow(),
-                        );
-                    } else {
-                        set_standard_menu_item_bindings(element, diag);
-                    }
+                    lower_standard_menu_item(element, in_menubar, components, diag);
                 }
                 // Menu/MenuSeparator/StandardMenuItem -> MenuItem
                 element.borrow_mut().base_type = components.menu_item_element.clone();
@@ -753,56 +860,4 @@ fn lower_menu_items(
     enclosing.menu_item_tree.borrow_mut().push(component.clone());
 
     component
-}
-
-fn keys(modifiers: &KeyboardModifiers, key: &str) -> Keys {
-    Keys { modifiers: modifiers.clone(), key: key.into(), ..Default::default() }
-}
-
-static CONTROL: KeyboardModifiers =
-    KeyboardModifiers { alt: false, control: true, meta: false, shift: false };
-
-static CONTROL_SHIFT: KeyboardModifiers =
-    KeyboardModifiers { alt: false, control: true, meta: false, shift: true };
-
-static STANDARD_MENU_ITEMS: LazyLock<HashMap<&'static str, (&str, Keys)>> = LazyLock::new(|| {
-    HashMap::from([
-        ("copy", ("Copy", keys(&CONTROL, "c"))),
-        ("cut", ("Cut", keys(&CONTROL, "x"))),
-        ("paste", ("Paste", keys(&CONTROL, "v"))),
-        ("select-all", ("Select All", keys(&CONTROL, "a"))),
-        ("undo", ("Undo", keys(&CONTROL, "z"))),
-        #[cfg(not(target_os = "windows"))]
-        ("redo", ("Redo", keys(&CONTROL_SHIFT, "z"))),
-        #[cfg(target_os = "windows")]
-        ("redo", ("Redo", keys(&CONTROL, "y"))),
-        ("quit", ("Quit", keys(&CONTROL, "q"))),
-    ])
-});
-
-fn set_standard_menu_item_bindings(element: &Rc<RefCell<Element>>, diag: &mut BuildDiagnostics) {
-    let ex = element.borrow().binding("kind").unwrap().expression.ignore_debug_hooks().clone();
-    match ex {
-        Expression::EnumerationValue(ref enum_val) => {
-            let enum_val =
-                enum_val.enumeration.values.get(enum_val.value).expect("should be ok").as_str();
-            let (title, keys) = STANDARD_MENU_ITEMS
-                .get(enum_val)
-                .expect("Keys and title should be defined for every StandardMenuItemKind");
-
-            element.borrow_mut().set_binding(
-                SmolStr::new_static("title"),
-                Expression::StringLiteral(SmolStr::new_inline(title)).into(),
-            );
-            element.borrow_mut().set_binding(
-                SmolStr::new_static("shortcut"),
-                Expression::Keys(keys.clone()).into(),
-            );
-        }
-        _ => diag.push_error(
-            "'kind' must be a 'StandardMenuItemKind' value".into(),
-            &*element.borrow().binding("kind").unwrap(),
-        ),
-    }
-    element.borrow_mut().take_binding("kind");
 }

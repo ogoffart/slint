@@ -2,18 +2,23 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
 
 export component Test inherits Window {
-    property <StandardMenuItemKind> paste: StandardMenuItemKind.paste;
-
+    in property <StandardMenuItemKind> dynamic-kind;
     MenuBar {
         Menu {
             StandardMenuItem {
                 kind: StandardMenuItemKind.undo;
             }
-            StandardMenuItem {}
-//          >               <error{StandardMenuItem must have a binding set for its 'kind' property}
             StandardMenuItem {
-                kind: root.paste;
-//                    >         <error{'kind' must be a 'StandardMenuItemKind' value}
+                kind: redo;
+            }
+            StandardMenuItem {
+                kind: quit;
+            }
+            StandardMenuItem {}
+//          >               <error{The 'kind' property of a StandardMenuItem must be set, for example to 'StandardMenuItemKind.copy'}
+            StandardMenuItem {
+                kind: root.dynamic-kind;
+//                    >                <error{The 'kind' property of a StandardMenuItem must be a constant, for example 'StandardMenuItemKind.copy'}
             }
         }
     }
@@ -21,10 +26,10 @@ export component Test inherits Window {
     ContextMenuArea {
         Menu {
             StandardMenuItem {
-                kind: StandardMenuItemKind.undo;
+                kind: copy;
             }
             StandardMenuItem {}
-//          >               <error{StandardMenuItem must have a binding set for its 'kind' property}
+//          >               <error{The 'kind' property of a StandardMenuItem must be set, for example to 'StandardMenuItemKind.copy'}
         }
     }
 }
