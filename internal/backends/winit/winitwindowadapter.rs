@@ -718,7 +718,10 @@ impl WinitWindowAdapter {
                 EventLoopExtStartupNotify, reset_activation_token_env,
             };
             let xdg_app_id = WindowInner::from_pub(self.window()).xdg_app_id();
-            let activation_token = active_event_loop.read_token_from_env();
+            // The token of a click on a tray icon comes before the one the app was launched with.
+            let activation_token = (self.shared_backend_data.take_xdg_activation_token())
+                .map(winit::window::ActivationToken::from_raw)
+                .or_else(|| active_event_loop.read_token_from_env());
             reset_activation_token_env();
             #[cfg(feature = "wayland")]
             if winit_wayland::ActiveEventLoopExtWayland::is_wayland(active_event_loop) {

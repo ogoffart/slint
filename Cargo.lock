@@ -3385,6 +3385,7 @@ dependencies = [
  "wgpu 30.0.2",
  "wgpu 31.0.1",
  "windows",
+ "zbus",
 ]
 
 [[package]]
