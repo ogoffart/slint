@@ -59,6 +59,9 @@ pub mod boxshadowcache;
 pub mod border_radius;
 pub use border_radius::*;
 
+pub mod shaped_rect;
+pub use shaped_rect::{PathSink, ShapedRect};
+
 #[cfg(feature = "wgpu-30")]
 pub mod wgpu_30;
 #[cfg(feature = "wgpu-31")]
