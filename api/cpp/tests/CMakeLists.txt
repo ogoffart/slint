@@ -49,6 +49,10 @@ if(SLINT_FEATURE_INTERPRETER AND SLINT_FEATURE_BACKEND_QT AND TARGET Qt::Widgets
     target_link_libraries(test_qt_input_method PRIVATE Qt::Widgets)
 endif()
 
+if(SLINT_FEATURE_INTERPRETER AND SLINT_FEATURE_RENDERER_SOFTWARE)
+    slint_test(software_renderer)
+endif()
+
 if(SLINT_FEATURE_INTERPRETER AND SLINT_FEATURE_EXPERIMENTAL)
     slint_test(translator)
 endif()
