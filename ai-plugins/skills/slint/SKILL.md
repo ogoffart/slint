@@ -13,7 +13,7 @@ a declarative GUI toolkit for desktop, embedded, mobile, and web.
 Slint is declarative and reactive: a property binding re-evaluates automatically when
 anything it reads changes.
 
-Read the complete [music player example](../../guidance/examples/music-player/) before writing or editing a widget, including a single-file widget.
+Read the complete [music player example](guidance/examples/music-player/) before writing or editing a widget, including a single-file widget.
 From that directory, read `slint-project.json`, `*.slint`, `components/*.slint`, and `views/*.slint` together.
 The example shows how components use shared styles and layout metrics.
 
@@ -72,7 +72,7 @@ Skim the matching file *before* building in that area, not only when stuck.
 |---|---|
 | [setup.md](guidance/setup.md) | Starting a project / wiring the build (Rust/C++/Node/Python). |
 | [language-and-layout.md](guidance/reference/language-and-layout.md) | Writing components; an element won't size/fill as expected. |
-| [project-structure](guidance/reference/project-structure.md) | Best Practices & Target Project Structure for a multi-page UI |
+| [project-structure.md](guidance/reference/project-structure.md) | Structuring a UI with several views, or refactoring one. |
 | [gotchas.md](guidance/reference/gotchas.md) | A file won't compile, or colors/units/math/enums behave oddly. |
 | [events-and-overlays.md](guidance/reference/events-and-overlays.md) | Clicks/keys/modifiers, or popovers/menus/context menus. |
 | [icons-and-theming.md](guidance/reference/icons-and-theming.md) | Icons, or light/dark theming. |

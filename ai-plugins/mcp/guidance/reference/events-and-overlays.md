@@ -9,16 +9,16 @@
   `absolute-position` (window coords), `mouse-cursor`. For right-click *menus*
   use `ContextMenuArea` (below), not `pointer-event`.
 
-## Shortcuts, dialogs & Context Menus
+## Shortcuts, Dialogs & Context Menus
 
 Place a `KeyBinding` directly inside the `FocusScope` that owns the command.
-Focus the page when it opens or forward focus to a child in that scope.
+Focus the view when it opens or forward focus to a child in that scope.
 Use raw events for input that needs individual presses and releases.
 
-For an in-window confirmation or form, define a reusable `PopupWindow` and instantiate it on the page that opens it.
+For an in-window confirmation or form, define a reusable `PopupWindow` and instantiate it in the view that opens it.
 Call `show()` on the instance.
 The popup owns its dismissal, form values, and focus.
-For a dimmed modal, size the popup to the page and place its card over a backdrop inside it.
+For a dimmed modal, size the popup to the view and place its card over a backdrop inside it.
 
 See the [confirmation popup](../examples/music-player/components/confirm-removal.slint) and its [owning view](../examples/music-player/views/library.slint).
 

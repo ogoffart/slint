@@ -15,6 +15,8 @@ export global Player {
 export component PlayerView inherits FocusScope {
     callback back();
 
+    private property <RepeatMode> next-repeat: RepeatMode.track;
+
     forward-focus: back;
 
     KeyBinding {
@@ -35,16 +37,18 @@ export component PlayerView inherits FocusScope {
 
         repeat := Button {
             text: @tr("Repeat track");
-            clicked => { Player.change-repeat(RepeatMode.track); }
+            clicked => { Player.change-repeat(root.next-repeat); }
         }
     }
 
     states [
         repeat-track when Player.repeat == RepeatMode.track: {
-            repeat.text: @tr("Repeat Playlist");
+            repeat.text: @tr("Repeat playlist");
+            root.next-repeat: RepeatMode.playlist;
         }
         repeat-playlist when Player.repeat == RepeatMode.playlist: {
-            repeat.text: @tr("Disable Repeat");
+            repeat.text: @tr("Disable repeat");
+            root.next-repeat: RepeatMode.off;
         }
     ]
 }
