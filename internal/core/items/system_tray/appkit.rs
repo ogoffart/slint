@@ -118,12 +118,16 @@ define_class!(
             let Some(status_item) = of_object.downcast_ref::<NSStatusItem>() else { return };
             let Some(button) = status_item.button(self.mtm()) else { return };
             let scheme = scheme_for_appearance(&button.effectiveAppearance());
-            let Some(item_rc) = self.ivars().self_weak.upgrade() else { return };
-            let Some(tray) = item_rc.downcast::<super::SystemTrayIcon>() else { return };
-            tray.as_pin_ref().set_color_scheme(scheme);
+            set_color_scheme(&self.ivars().self_weak, scheme);
         }
     }
 );
+
+fn set_color_scheme(self_weak: &ItemWeak, scheme: ColorScheme) {
+    let Some(item_rc) = self_weak.upgrade() else { return };
+    let Some(tray) = item_rc.downcast::<super::SystemTrayIcon>() else { return };
+    tray.as_pin_ref().set_color_scheme(scheme);
+}
 
 impl AppearanceObserver {
     fn new(mtm: MainThreadMarker, self_weak: ItemWeak) -> Retained<Self> {
@@ -189,7 +193,7 @@ fn image_to_nsimage(icon: &Image) -> Result<Retained<NSImage>, Error> {
 pub struct PlatformTray {
     status_item: Retained<NSStatusItem>,
     action_target: Retained<MenuAction>,
-    appearance_observer: Retained<AppearanceObserver>,
+    appearance_observer: Option<Retained<AppearanceObserver>>,
     mtm: MainThreadMarker,
 }
 
@@ -238,19 +242,29 @@ impl PlatformTray {
             }
         }
 
-        let observer = AppearanceObserver::new(mtm, self_weak);
-        unsafe {
-            status_item.addObserver_forKeyPath_options_context(
-                &observer,
-                ns_string!("button.effectiveAppearance"),
-                NSKeyValueObservingOptions::Initial | NSKeyValueObservingOptions::New,
-                core::ptr::null_mut(),
-            );
-        }
+        // Dark mode and `effectiveAppearance` came with macOS 10.14.
+        let appearance_observer = if status_item
+            .button(mtm)
+            .is_some_and(|button| button.respondsToSelector(sel!(effectiveAppearance)))
+        {
+            let observer = AppearanceObserver::new(mtm, self_weak);
+            unsafe {
+                status_item.addObserver_forKeyPath_options_context(
+                    &observer,
+                    ns_string!("button.effectiveAppearance"),
+                    NSKeyValueObservingOptions::Initial | NSKeyValueObservingOptions::New,
+                    core::ptr::null_mut(),
+                );
+            }
+            Some(observer)
+        } else {
+            set_color_scheme(&self_weak, ColorScheme::Light);
+            None
+        };
 
         status_item.setVisible(params.visible);
 
-        let tray = Self { status_item, action_target, appearance_observer: observer, mtm };
+        let tray = Self { status_item, action_target, appearance_observer, mtm };
         if let Some((menu, entries_out)) = params.menu {
             tray.rebuild_menu(menu, entries_out);
         }
@@ -306,11 +320,11 @@ impl PlatformTray {
 
 impl Drop for PlatformTray {
     fn drop(&mut self) {
-        unsafe {
-            self.status_item.removeObserver_forKeyPath(
-                &self.appearance_observer,
-                ns_string!("button.effectiveAppearance"),
-            );
+        if let Some(observer) = &self.appearance_observer {
+            unsafe {
+                self.status_item
+                    .removeObserver_forKeyPath(observer, ns_string!("button.effectiveAppearance"));
+            }
         }
         let status_bar = NSStatusBar::systemStatusBar();
         status_bar.removeStatusItem(&self.status_item);
