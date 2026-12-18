@@ -2180,7 +2180,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                     &region,
                     commands,
                     paint,
-                    path::zeno_fill_style(*fill_rule),
+                    path::fill_style(*fill_rule),
                     rounded_clips,
                 ) {
                     return;
@@ -2205,7 +2205,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
                     &region,
                     commands,
                     paint,
-                    path::zeno_stroke_style(style),
+                    style.to_style(),
                     rounded_clips,
                 ) {
                     return;
@@ -4480,7 +4480,8 @@ fn draw_path_hook() {
     assert!(painted);
 
     // Gradients and rounded clips aren't handed over.
-    let (drawn, _) = render(true, fill(Paint::Gradient(Default::default()), FillRule::Nonzero, &[]));
+    let (drawn, _) =
+        render(true, fill(Paint::Gradient(Default::default()), FillRule::Nonzero, &[]));
     assert!(drawn.is_empty());
     static ROUNDED_CLIP: [RoundedClip; 1] = [RoundedClip {
         rect: euclid::Rect::new(euclid::Point2D::new(0, 0), euclid::Size2D::new(40, 30)),

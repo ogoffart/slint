@@ -660,9 +660,9 @@ public:
         /// the given region.
         virtual bool draw_rectangle(const DrawRectangleArgs &args, const PhysicalRegion &clip) = 0;
 
-        /// Fill a path outline (strokes are already converted to outlines) with a solid
-        /// color, anti-aliased, clipped to the given region. Return false to let the software
-        /// renderer draw it.
+        /// Fill a path outline with a solid color, anti-aliased, clipped to the given region.
+        /// Strokes arrive already converted to outlines.
+        /// Return false to let the software renderer draw it.
         virtual bool draw_path(const DrawPathArgs &args, const PhysicalRegion &clip)
         {
             (void)args;
