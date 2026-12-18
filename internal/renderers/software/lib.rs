@@ -2971,7 +2971,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                             continue;
                         }
 
-                        let delta = TextureStep::from_fixed(scale_delta);
+                        let delta = TextureStep::from_fixed(scale_delta).max(Fixed(1));
                         let normalize = |x: Fixed<i32, 8>| {
                             if x < Fixed::from_integer(0) { x + Fixed::from_integer(1) } else { x }
                         };
@@ -2991,8 +2991,8 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                             // color already is mixed with global alpha
                             alpha: color.alpha(),
                             rotation: self.rotation.orientation,
-                            dx: delta.max(Fixed(1)),
-                            dy: delta.max(Fixed(1)),
+                            dx: delta,
+                            dy: delta,
                             off_x,
                             off_y,
                         };

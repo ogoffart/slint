@@ -59,8 +59,7 @@ pub(super) fn draw_texture_line(
         let mut delta = dx;
         let row = texture_offset(off_y, dy, y, source_height);
         // The position where to start in the image array for a this row
-        let row_offset =
-            (row.truncate().rem_euclid(source_height) as usize) * pixel_stride as usize;
+        let row_offset = row.truncate() as usize * pixel_stride as usize;
         let mut tile_start = 0;
 
         // the size of the tile in physical pixels in the target
@@ -153,7 +152,7 @@ pub(super) fn draw_texture_line(
     } else {
         let col = texture_offset(off_x, dx, y, source_width);
         let col_fract = col.fract();
-        let col = (col.truncate().rem_euclid(source_width) as usize) * bpp;
+        let col = col.truncate() as usize * bpp;
         let stride = pixel_stride as usize * bpp;
         let mut row_delta = dy;
         let tile_len = (Fixed::from_integer(source_height) / row_delta) as usize;

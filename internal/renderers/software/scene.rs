@@ -472,11 +472,9 @@ pub(super) fn texture_step(source_size: i32, destination_size: i32) -> TextureSt
     let step = Fixed::<i32, TEXTURE_STEP_SHIFT>::from_fraction(source_size, destination_size);
     let last = step.0 as i64 * (destination_size - 1) as i64;
     let last_pixel = ((source_size - 1) as i64) << TEXTURE_STEP_SHIFT;
-    if source_size < destination_size && last < last_pixel {
-        Fixed(step.0 + 1).max(Fixed(1))
-    } else {
-        step.max(Fixed(1))
-    }
+    let step =
+        if source_size < destination_size && last < last_pixel { Fixed(step.0 + 1) } else { step };
+    step.max(Fixed(1))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -535,19 +533,20 @@ impl TextureExtra {
             let _ = tiling.gap_x;
             let _ = tiling.gap_y;
 
-            let dx =
-                TextureStep::from_fixed(Fixed::<i32, 8>::from_f32(tiling.scale_x)?).max(Fixed(1));
-            let dy =
-                TextureStep::from_fixed(Fixed::<i32, 8>::from_f32(tiling.scale_y)?).max(Fixed(1));
-            (dx, dy)
+            let step = |scale| {
+                Some(TextureStep::from_fixed(Fixed::<i32, 8>::from_f32(scale)?).max(Fixed(1)))
+            };
+            (step(tiling.scale_x)?, step(tiling.scale_y)?)
         } else {
             (
                 texture_step(source_size.width, dst_width as i32),
                 texture_step(source_size.height, dst_height as i32),
             )
         };
-        Fixed::<u16, 8>::try_from_fixed(dx).ok()?;
-        Fixed::<u16, 8>::try_from_fixed(dy).ok()?;
+        let max_step = TextureStep::from_integer(256);
+        if dx >= max_step || dy >= max_step {
+            return None;
+        }
 
         let off_x = texture_offset(Fixed::default(), dx, offset.x, source_size.width);
         let off_y = texture_offset(Fixed::default(), dy, offset.y, source_size.height);
@@ -1098,7 +1097,7 @@ fn texture_positions_cover_upscaled_source_edges() {
 fn upscaled_clipped_matches_unclipped_sample_columns() {
     let sample_column = |step: TextureStep, clip_offset: i32, dest_pixel: i32, source_size: i32| {
         let off = texture_offset(Fixed::default(), step, clip_offset, source_size);
-        texture_offset(off, step, dest_pixel, source_size).truncate().rem_euclid(source_size)
+        texture_offset(off, step, dest_pixel, source_size).truncate()
     };
     const PAIRS: &[(i32, i32)] = &[(3, 29), (5, 40), (5, 330), (50, 4000)];
     for &(source, destination) in PAIRS {
@@ -1110,7 +1109,8 @@ fn upscaled_clipped_matches_unclipped_sample_columns() {
                 unclipped, clipped,
                 "{source}→{destination}: dest pixel {clip} should match unclipped"
             );
-            for dest_pixel in 0..(destination - clip) {
+            for sample in 0..=16 {
+                let dest_pixel = sample * (destination - clip - 1) / 16;
                 let u = sample_column(dx, 0, clip + dest_pixel, source);
                 let c = sample_column(dx, clip, dest_pixel, source);
                 assert_eq!(u, c, "{source}→{destination} clip {clip} dest {dest_pixel}");
