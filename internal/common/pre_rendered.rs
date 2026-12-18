@@ -31,7 +31,7 @@ pub enum TexturePixelFormat {
     /// and i8::MAX corresponds to 3 pixels inside the shape.
     /// The array must be width * height +1 bytes long. (the extra bit is read but never used)
     SignedDistanceField,
-    /// Blue, green, red, alpha. 32bits.
+    /// Blue, green, red, alpha, with straight alpha. 32bits.
     /// The order in which 2D accelerators, such as the ESP32-P4's PPA, read 32-bit ARGB pixels.
     Bgra,
     /// Grayscale. 8bits. Each pixel is a luminance value rendered as (v, v, v, 255).
