@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 #![allow(clippy::mutable_key_type)] // ByAddress<ElementRc> keys rely on Rc identity semantics
 
@@ -269,10 +269,11 @@ fn analyze_element(
         component.root_constraints.borrow_mut().visit_named_references(&mut |nr| {
             process_property(&nr.clone().into(), P, context, reverse_aliases, diag);
         });
-        component.popup_windows.borrow().iter().for_each(|p| {
-            process_property(&p.x.clone().into(), P, context, reverse_aliases, diag);
-            process_property(&p.y.clone().into(), P, context, reverse_aliases, diag);
-        });
+        for sub_window in component.sub_windows.borrow_mut().iter_mut() {
+            sub_window.visit_named_references(&mut |nr| {
+                process_property(&nr.clone().into(), P, context, reverse_aliases, diag);
+            });
+        }
         component.timers.borrow().iter().for_each(|t| {
             process_property(&t.interval.clone().into(), P, context, reverse_aliases, diag);
             process_property(&t.running.clone().into(), P, context, reverse_aliases, diag);
@@ -663,7 +664,7 @@ fn report_binding_loop(
         reportable
             .iter()
             .filter_map(|(_, span, _)| span.source_file.as_ref())
-            .all(|file| file.edition() >= Some(SlintEdition::V1_19))
+            .all(|file| file.edition_from(SlintEdition::V1_19))
     };
     if all_reported && !(is_error && all_bindings_of_edition_1_19()) {
         return;
@@ -1860,10 +1861,15 @@ fn propagate_is_set_on_aliases(doc: &Document, reverse_aliases: &mut ReverseAlia
     }
 
     fn mark_alias(alias: &NamedReference) {
+        let was_set = alias
+            .element()
+            .borrow()
+            .property_analysis
+            .borrow()
+            .get(alias.name())
+            .is_some_and(|analysis| analysis.is_set);
         alias.mark_as_set();
-        if !alias.is_externally_modified()
-            && let Some(bind) = alias.element().borrow().binding(alias.name())
-        {
+        if !was_set && let Some(bind) = alias.element().borrow().binding(alias.name()) {
             propagate_alias(&bind)
         }
     }

@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore backtab componentrc datastructure subelements unmaximized unminimized
 
@@ -48,6 +48,7 @@ fn previous_focus_item(item: ItemRc) -> ItemRc {
 
 /// The window kind when creating a new child window
 #[repr(u8)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum WindowKind {
     /// Tooltip
     ToolTip,
@@ -55,6 +56,15 @@ pub enum WindowKind {
     Popup,
     /// Popup Menu
     Menu,
+}
+
+impl WindowKind {
+    /// Returns true if a window of this kind is a popup.
+    pub fn is_popup(self) -> bool {
+        match self {
+            WindowKind::ToolTip | WindowKind::Popup | WindowKind::Menu => true,
+        }
+    }
 }
 
 /// This trait represents the adaptation layer between the [`Window`] API and then
@@ -235,11 +245,6 @@ pub trait WindowAdapterInternal: core::any::Any {
     ) {
     }
 
-    /// Get the parent window adapter of this window adapter
-    fn get_parent(&self) -> Option<Rc<dyn WindowAdapter>> {
-        None
-    }
-
     /// Create a window for a popup.
     /// This function will create only the window adapter but does not show the popup it self
     /// Use this window adapter to create a new popup window and show it with `show_popup()`
@@ -263,6 +268,10 @@ pub trait WindowAdapterInternal: core::any::Any {
     fn set_mouse_cursor(&self, _cursor: MouseCursorInner) -> MouseCursorHandling {
         MouseCursorHandling::Platform
     }
+
+    /// Called when the pointer moves to `position` in the window, or leaves it with `None`.
+    /// That's where the window draws a cursor shown with [`MouseCursorHandling::Render`].
+    fn pointer_position_changed(&self, _position: Option<LogicalPosition>) {}
 
     /// This method allow editable input field to communicate with the platform about input methods
     fn input_method_request(&self, _: InputMethodRequest) {}
@@ -344,6 +353,15 @@ pub trait WindowAdapterInternal: core::any::Any {
     /// This is called while the user holds a mouse button pressed.
     /// The default implementation does nothing; backends without support ignore the request.
     fn start_window_move(&self) {}
+
+    /// Re-implement this to provide an implementation of [`crate::api::Window::show_with_options`].
+    ///
+    /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
+    /// Return [`PlatformError::Unsupported`] if the windowing system can't show a window with these options:
+    /// Slint then shows the window with [`WindowAdapter::set_visible()`].
+    fn show_with_options(&self, _options: &crate::api::WindowOptions) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported)
+    }
 }
 
 /// This is the parameter from [`WindowAdapterInternal::input_method_request()`] which lets the editable text input field
@@ -713,6 +731,7 @@ pub struct WindowInner {
     pub(crate) prevent_focus_change: Cell<bool>,
     cursor_blinker: RefCell<pin_weak::rc::PinWeak<crate::input::TextCursorBlinker>>,
     cursor_blink_suspended: Cell<bool>,
+    pub(crate) text_input_pointer_selection: Cell<crate::items::PointerSelection>,
 
     pinned_fields: Pin<Box<WindowPinnedFields>>,
 
@@ -724,6 +743,7 @@ pub struct WindowInner {
     overlays: RefCell<Vec<ItemTreeRc>>,
     overlays_generation: Cell<u32>,
     had_popup_on_press: Cell<bool>,
+    kind: Cell<Option<WindowKind>>,
     /// Bit mask of the buttons whose press an open menu blocked, indexed by `PointerEventButton as u8`.
     buttons_blocked_by_menu: Cell<u8>,
     close_requested: Callback<(), CloseRequestResponse>,
@@ -734,6 +754,9 @@ pub struct WindowInner {
     /// fallback, and lets a drop back onto this same window restore the source's `DataTransfer`:
     /// the OS round-trip can't carry in-app `user_data`.
     native_drag: RefCell<Option<NativePendingDrag>>,
+
+    parent: RefCell<Option<Weak<dyn WindowAdapter>>>,
+    children: RefCell<alloc::vec::Vec<Weak<dyn WindowAdapter>>>,
 }
 
 impl Drop for WindowInner {
@@ -741,6 +764,30 @@ impl Drop for WindowInner {
         if let Some(existing_blinker) = self.cursor_blinker.borrow().upgrade() {
             existing_blinker.stop();
         }
+    }
+}
+
+/// Collects the popups that a press closes in `window_adapter` and in its child windows.
+/// Only set `walk_own_popups` when the press can't be inside the top popup of `window_adapter`,
+/// because the walk doesn't look at the press position.
+fn collect_popups_to_close(
+    window_adapter: &WindowAdapterRc,
+    walk_own_popups: bool,
+    to_close: &mut Vec<(WindowAdapterRc, NonZeroU32)>,
+) {
+    if walk_own_popups {
+        to_close.extend(
+            WindowInner::from_pub(window_adapter.window()).outermost_auto_close_popup_in_chain(),
+        );
+    }
+    // Reaches popups of child windows that aren't popups themselves,
+    // such as a non-modal dialog: main window -> dialog -> popup.
+    // A press in the main window then closes the dialog's popup.
+    for child in WindowInner::from_pub(window_adapter.window()).children() {
+        // A popup window is on the chain that its parent walks.
+        let is_popup =
+            WindowInner::from_pub(child.window()).kind.get().is_some_and(WindowKind::is_popup);
+        collect_popups_to_close(&child, !is_popup, to_close);
     }
 }
 
@@ -800,11 +847,13 @@ impl WindowInner {
             last_ime_text: Default::default(),
             cursor_blinker: Default::default(),
             cursor_blink_suspended: Default::default(),
+            text_input_pointer_selection: Default::default(),
             active_popups: Default::default(),
             next_popup_id: Cell::new(NonZeroU32::MIN),
             overlays: Default::default(),
             overlays_generation: Default::default(),
             had_popup_on_press: Default::default(),
+            kind: Default::default(),
             buttons_blocked_by_menu: Default::default(),
             close_requested: Default::default(),
             click_state: ClickState::default(),
@@ -812,7 +861,16 @@ impl WindowInner {
             ctx: Default::default(),
             menubar: Default::default(),
             native_drag: Default::default(),
+            parent: Default::default(),
+            children: Default::default(),
         }
+    }
+
+    /// Returns the direct child windows of this window.
+    pub fn children(&self) -> Vec<WindowAdapterRc> {
+        let mut children = self.children.borrow_mut();
+        children.retain(|c| c.strong_count() > 0);
+        children.iter().filter_map(Weak::upgrade).collect()
     }
 
     /// Associates this window with the specified component. Further event handling and rendering, etc. will be
@@ -826,6 +884,12 @@ impl WindowInner {
         self.mouse_input_state.replace(Default::default());
         self.buttons_blocked_by_menu.set(0);
         self.touch_state.replace(Default::default());
+        self.attach_component(component);
+    }
+
+    /// Like [`Self::set_component`], but keeps the focus, input, popup, and overlay state.
+    /// Use it for a new window whose component may already have taken the focus.
+    fn attach_component(&self, component: &ItemTreeRc) {
         self.component.replace(ItemTreeRc::downgrade(component));
         self.pinned_fields.window_properties_tracker.set_dirty(); // component changed, layout constraints for sure must be re-calculated
         let window_adapter = self.window_adapter();
@@ -911,9 +975,20 @@ impl WindowInner {
         crate::debug_log!("Slint: long callback/instantiation chain detected");
     }
 
-    /// When this window is a native popup, the window that lists it in its active popups.
-    fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
-        self.window_adapter().internal(crate::InternalToken)?.get_parent()
+    /// The window that lists this window in its active popups when it's a native popup,
+    /// or the parent passed to [`Self::show_with_options`].
+    pub fn parent_window_adapter(&self) -> Option<WindowAdapterRc> {
+        self.parent.borrow().as_ref()?.upgrade()
+    }
+
+    /// The window whose active popups include this window's popups.
+    fn popups_window_adapter(&self) -> WindowAdapterRc {
+        self.kind
+            .get()
+            .is_some_and(WindowKind::is_popup)
+            .then(|| self.parent_window_adapter())
+            .flatten()
+            .unwrap_or_else(|| self.window_adapter())
     }
 
     /// Returns a slice of the active popups.
@@ -1087,11 +1162,9 @@ impl WindowInner {
             }
         }
 
-        let parent_adapter = self.parent_window_adapter().unwrap_or_else(|| window_adapter.clone());
-        let active_popups = &WindowInner::from_pub(parent_adapter.window()).active_popups;
-        let native_popup_index =
-            active_popups.borrow().iter().position(|p| p.is_native_window(&window_adapter));
-
+        let is_native_popup = self.kind.get().is_some_and(WindowKind::is_popup);
+        let to_check_window_adapter = self.popups_window_adapter();
+        let active_popups = &WindowInner::from_pub(to_check_window_adapter.window()).active_popups;
         if pressed_event {
             self.had_popup_on_press.set(!active_popups.borrow().is_empty());
         }
@@ -1106,7 +1179,7 @@ impl WindowInner {
                             .contains(pos - coordinates.to_vector())
                     })
                 } else {
-                    native_popup_index.is_some_and(|idx| idx == active_popups.borrow().len() - 1)
+                    popup.is_native_window(&window_adapter)
                         && event.position().is_none_or(|pos| {
                             ItemTreeRc::borrow_pin(&item_tree)
                                 .as_ref()
@@ -1127,6 +1200,46 @@ impl WindowInner {
             .then_some(popup.popup_id)
         });
 
+        // A press closes popups from the top down to the topmost no-auto-close popup:
+        // the popups shown inside this window that it lands outside of,
+        // and the native popups opened from this window when it lands outside them.
+        let mut popups_to_close = Vec::new();
+        if pressed_event {
+            let top_is_native = {
+                let popups = active_popups.borrow();
+                let outside_in_window_popup = |p: &&PopupWindow| match &p.location {
+                    PopupWindowLocation::ChildWindow(coordinates) => {
+                        event.position().is_some_and(|pos| {
+                            !ItemTreeRc::borrow_pin(&p.component)
+                                .as_ref()
+                                .item_geometry(0)
+                                .contains(pos - coordinates.to_vector())
+                        })
+                    }
+                    PopupWindowLocation::TopLevel(_) => false,
+                };
+                popups_to_close.extend(
+                    popups
+                        .iter()
+                        .rev()
+                        .take_while(outside_in_window_popup)
+                        .take_while(|p| p.close_policy != PopupClosePolicy::NoAutoClose)
+                        .map(|p| (to_check_window_adapter.clone(), p.popup_id)),
+                );
+                popups
+                    .last()
+                    .is_some_and(|p| matches!(p.location, PopupWindowLocation::TopLevel(_)))
+            };
+            if !is_native_popup || !top_is_native {
+                popup_to_close = None;
+            }
+            collect_popups_to_close(
+                &window_adapter,
+                is_native_popup || top_is_native,
+                &mut popups_to_close,
+            );
+        }
+
         let grab_result =
             crate::input::handle_mouse_grab(&event, &window_adapter, &mut mouse_input_state);
         let grab_accepted = grab_result.accepted;
@@ -1141,7 +1254,7 @@ impl WindowInner {
             let mut offset = LogicalPoint::default();
             let mut menubar_item = None;
             let mut blocked_by_menu = false;
-            for (idx, popup) in active_popups.borrow().iter().enumerate().rev() {
+            for popup in active_popups.borrow().iter().rev() {
                 if matches!(popup.window_kind, WindowKind::ToolTip) {
                     continue;
                 }
@@ -1158,7 +1271,7 @@ impl WindowInner {
                         offset = *coordinates;
                         break;
                     }
-                } else if native_popup_index.is_some_and(|i| i == idx) {
+                } else if popup.is_native_window(&window_adapter) {
                     item_tree = self.component.borrow().upgrade();
                     break;
                 }
@@ -1294,7 +1407,10 @@ impl WindowInner {
         }
 
         if let Some(popup_id) = popup_to_close {
-            WindowInner::from_pub(parent_adapter.window()).close_popup(popup_id);
+            WindowInner::from_pub(to_check_window_adapter.window()).close_popup(popup_id);
+        }
+        for (window_adapter, popup_id) in popups_to_close {
+            WindowInner::from_pub(window_adapter.window()).close_popup(popup_id);
         }
 
         self.ensure_tree_instantiated();
@@ -1548,7 +1664,7 @@ impl WindowInner {
             && internal_key_event.key_event.text.starts_with(key_codes::Escape)
         {
             // Closes top most popup on ESC key pressed when policy is not no-auto-close
-            let adapter = self.parent_window_adapter().unwrap_or_else(|| self.window_adapter());
+            let adapter = self.popups_window_adapter();
             let window = WindowInner::from_pub(adapter.window());
 
             let close_on_escape = if let Some(popup) = window.active_popups.borrow().last() {
@@ -1925,9 +2041,13 @@ impl WindowInner {
     /// Re-evaluates the position tracker for the popup with the given ID, re-subscribing to its
     /// property dependencies so subsequent changes continue to trigger notifications.
     fn update_popup_properties(&self, popup_id: NonZeroU32) {
-        let offset = {
-            let active_popups = self.active_popups.borrow();
-            let Some(popup) = active_popups.iter().find(|p| p.popup_id == popup_id) else { return };
+        // Everything is read under a shared borrow: finding where the parent is in the window
+        // looks at the active popups too.
+        let active_popups = self.active_popups.borrow();
+        let Some(popup) = active_popups.iter().find(|p| p.popup_id == popup_id) else { return };
+        // Where the popup asks to be, in the window. Read within the tracker, so a parent that
+        // moves (its layout, or its ancestors' layouts, changed) places the popup again too.
+        let anchor = || {
             if let Some(parent) = popup.parent_item.clone().upgrade() {
                 parent.map_to_native_window(
                     parent.geometry().origin + (popup.position_access)().to_euclid().to_vector(),
@@ -1936,12 +2056,12 @@ impl WindowInner {
                 LogicalPoint::zero()
             }
         };
-        let mut active_popups = self.active_popups.borrow_mut();
-        let Some(popup) = active_popups.iter_mut().find(|p| p.popup_id == popup_id) else { return };
-        match &mut popup.location {
+        match &popup.location {
             PopupWindowLocation::ChildWindow(old_location) => {
+                let old_location = *old_location;
                 let (old_popup_region, new_popup_region) =
                     popup.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
+                        let offset = anchor();
                         let component = ItemTreeRc::borrow_pin(&popup.component);
                         let root_item = component.as_ref().get_item_ref(0);
                         let window_item =
@@ -1949,7 +2069,7 @@ impl WindowInner {
                                 .expect("Popup component is a Window item");
                         // Access the properties to set them as dependencies
                         let old_popup_region = LogicalRect::new(
-                            *old_location,
+                            old_location,
                             crate::lengths::LogicalSize::new(
                                 window_item.width().0,
                                 window_item.height().0,
@@ -1998,11 +2118,20 @@ impl WindowInner {
 
                         (old_popup_region, new_region_clipped)
                     });
-
-                self.window_adapter().request_redraw();
+                drop(active_popups);
 
                 // Set new location
-                *old_location = new_popup_region.origin;
+                if let Some(PopupWindowLocation::ChildWindow(location)) = self
+                    .active_popups
+                    .borrow_mut()
+                    .iter_mut()
+                    .find(|p| p.popup_id == popup_id)
+                    .map(|p| &mut p.location)
+                {
+                    *location = new_popup_region.origin;
+                }
+
+                self.window_adapter().request_redraw();
 
                 if let Some(adapter) = self.window_adapter_weak.upgrade() {
                     if !old_popup_region.is_empty() {
@@ -2019,8 +2148,7 @@ impl WindowInner {
                 // The size is already tracked in the windowadapter
                 let mut new_position: Option<LogicalPosition> = None;
                 popup.properties_tracker.as_ref().evaluate_as_dependency_root(|| {
-                    (popup.position_access)(); // Dummy access to track position changes
-                    new_position = Some(LogicalPosition::from_euclid(offset));
+                    new_position = Some(LogicalPosition::from_euclid(anchor()));
                 });
                 if let Some(pos) = new_position {
                     adapter.window().set_position(pos);
@@ -2180,9 +2308,67 @@ impl WindowInner {
         Some(ImageOverlay::new(image, position - hotspot))
     }
 
+    /// Records where the pointer is, for the mouse cursor that follows it.
+    pub(crate) fn set_pointer_position(&self, position: Option<LogicalPoint>) {
+        self.software_cursor_position.set(position);
+        if let Some(window_adapter) = self.window_adapter().internal(crate::InternalToken) {
+            window_adapter.pointer_position_changed(position.map(LogicalPosition::from_euclid));
+        }
+    }
+
+    /// Asks the window adapter again how to show the current mouse cursor,
+    /// for when its answer to [`WindowAdapterInternal::set_mouse_cursor`] changed.
+    /// Does nothing before the window first asked.
+    pub fn update_mouse_cursor(&self) {
+        if self.mouse_cursor_handling.borrow().is_none() {
+            return;
+        }
+        let mouse_input_state = self.mouse_input_state.take();
+        let cursor = mouse_input_state.cursor.clone();
+        self.mouse_input_state.set(mouse_input_state);
+        let window_adapter = self.window_adapter();
+        let Some(internal) = window_adapter.internal(crate::InternalToken) else { return };
+        let handling = internal.set_mouse_cursor(cursor);
+        self.mouse_cursor_handling.replace(Some(handling));
+        self.set_image_overlay(&self.cursor_image_overlay, self.software_cursor_at_pointer());
+    }
+
+    /// Shows the window with `options`, see [`crate::api::Window::show_with_options`].
+    pub fn show_with_options(
+        &self,
+        options: crate::api::WindowOptions,
+    ) -> Result<(), PlatformError> {
+        let parent = options.parent();
+        // Platforms decide the parent when the window is mapped.
+        if parent.is_some() && self.is_visible() {
+            return Err(PlatformError::Unsupported);
+        }
+        let adapter = self.window_adapter();
+        // Fall back to set_visible() within the same show_with() call, so that the window keeps
+        // its keep-alive and the event loop doesn't quit in between.
+        self.show_with(|| {
+            match adapter.internal(crate::InternalToken).map(|i| i.show_with_options(&options)) {
+                None | Some(Err(PlatformError::Unsupported)) => adapter.set_visible(true),
+                Some(result) => result,
+            }
+        })?;
+        if let Some(parent) = parent {
+            self.set_parent(Some(&parent));
+        }
+        Ok(())
+    }
+
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
+        self.show_with(|| self.window_adapter().set_visible(true))
+    }
+
+    fn show_with(
+        &self,
+        make_visible: impl FnOnce() -> Result<(), PlatformError>,
+    ) -> Result<(), PlatformError> {
+        let was_visible = self.is_visible();
         if let Some(component) = self.try_component() {
             let previous = self.strong_component_ref.take();
             let keepalive = match previous {
@@ -2194,7 +2380,12 @@ impl WindowInner {
 
         self.ensure_tree_instantiated();
         self.update_window_properties();
-        self.window_adapter().set_visible(true)?;
+        if let Err(err) = make_visible() {
+            if !was_visible {
+                self.strong_component_ref.take();
+            }
+            return Err(err);
+        }
         // Make sure that the window's inner size is in sync with the root window item's
         // width/height.
         let size = self.window_adapter().size();
@@ -2217,8 +2408,17 @@ impl WindowInner {
 
     /// De-registers the window with the windowing system.
     pub fn hide(&self) -> Result<(), PlatformError> {
+        for child in self.children() {
+            let child = WindowInner::from_pub(child.window());
+            if !child.kind.get().is_some_and(WindowKind::is_popup) {
+                let _ = child.hide();
+            }
+        }
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
+        if !self.kind.get().is_some_and(WindowKind::is_popup) {
+            self.set_parent(None);
+        }
         result
     }
 
@@ -2279,10 +2479,31 @@ impl WindowInner {
             .window_adapter()
             .internal(crate::InternalToken)
             .and_then(|s| s.create_child_window_adapter(kind))?;
+        let child = WindowInner::from_pub(adapter.window());
         if let Some(ctx) = self.try_context() {
-            WindowInner::from_pub(adapter.window()).set_context(ctx.clone());
+            child.set_context(ctx.clone());
         }
+        child.set_parent(Some(&self.window_adapter()));
         Some(adapter)
+    }
+
+    /// Makes `parent` the parent window of this window, replacing the previous one.
+    pub(crate) fn set_parent(&self, parent: Option<&WindowAdapterRc>) {
+        let this = &self.window_adapter_weak;
+        let old = self.parent.replace(parent.map(Rc::downgrade));
+        if let Some(old) = old.and_then(|old| old.upgrade()) {
+            WindowInner::from_pub(old.window())
+                .children
+                .borrow_mut()
+                .retain(|c| !Weak::ptr_eq(c, this));
+        }
+        if let Some(parent) = parent {
+            let mut children = WindowInner::from_pub(parent.window()).children.borrow_mut();
+            // Clean up dead windows because children() is called only on mouse press and
+            // when hovering with tooltips the list would increase
+            children.retain(|c| c.strong_count() > 0);
+            children.push(this.clone());
+        }
     }
 
     /// Show a popup at the given position relative to the `parent_item` and returns its ID.
@@ -2301,47 +2522,8 @@ impl WindowInner {
         window_kind: WindowKind,
         is_open_setter: Box<dyn Fn(bool)>,
     ) -> NonZeroU32 {
-        // Popups live in their own ItemTree, which was invisible to any
-        // earlier instantiation pass; materialize it before the layout queries below.
-        crate::item_tree::ensure_item_tree_instantiated(popup_componentrc);
-        let position = parent_item.map_to_native_window(
-            parent_item.geometry().origin + popup_access_position().to_euclid().to_vector(),
-        );
         let popup_component = ItemTreeRc::borrow_pin(popup_componentrc);
         let popup_root = popup_component.as_ref().get_item_ref(0);
-
-        let (mut w, mut h) = if let Some(window_item) =
-            ItemRef::downcast_pin::<crate::items::WindowItem>(popup_root)
-        {
-            (window_item.width(), window_item.height())
-        } else {
-            (LogicalLength::zero(), LogicalLength::zero())
-        };
-
-        let layout_info_h =
-            popup_component.as_ref().layout_info(crate::layout::Orientation::Horizontal);
-        let layout_info_v =
-            popup_component.as_ref().layout_info(crate::layout::Orientation::Vertical);
-
-        if w <= LogicalLength::zero() {
-            w = LogicalLength::new(layout_info_h.preferred);
-        }
-        if h <= LogicalLength::zero() {
-            h = LogicalLength::new(layout_info_v.preferred);
-        }
-        w = w.max(LogicalLength::new(layout_info_h.min)).min(LogicalLength::new(layout_info_h.max));
-        h = h.max(LogicalLength::new(layout_info_v.min)).min(LogicalLength::new(layout_info_v.max));
-
-        let size = crate::lengths::LogicalSize::from_lengths(w, h);
-
-        if let Some(window_item) = ItemRef::downcast_pin(popup_root) {
-            let width_property =
-                crate::items::WindowItem::FIELD_OFFSETS.width().apply_pin(window_item);
-            let height_property =
-                crate::items::WindowItem::FIELD_OFFSETS.height().apply_pin(window_item);
-            width_property.set(size.width_length());
-            height_property.set(size.height_length());
-        };
 
         let popup_id = self.next_popup_id.get();
         self.next_popup_id.set(popup_id.checked_add(1).unwrap());
@@ -2397,46 +2579,17 @@ impl WindowInner {
             popup_window_adapter.expect("It must be there because we set the global")
         };
 
-        // If the window adapter of the popup window and the parent window are equal, create a ChildWindow
-        // because we weren't able to create a dedicated popup adapter (for example if the backend does not support it).
-        let (location, properties_tracker) =
-            if Rc::ptr_eq(&parent_window_adapter, &popup_window_adapter) {
-                // Tooltips may extend past the window (e.g. above/left of the anchor); do not clamp.
-                let clip_region = Some(LogicalRect::new(
-                    LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
-                    self.window_adapter().size().to_logical(self.scale_factor()).to_euclid(),
-                ));
-                let rect = popup::place_popup(
-                    popup::Placement::Fixed(LogicalRect::new(position, size)),
-                    &clip_region,
-                );
-                self.window_adapter().request_redraw();
-                (
-                    PopupWindowLocation::ChildWindow(rect.origin),
-                    Box::pin(PropertyTracker::new_with_dirty_handler(
-                        PopupWindowPropertiesTracker {
-                            parent_window_adapter_weak: parent_window_adapter_weak.clone(),
-                            popup_id,
-                        },
-                    )),
-                )
-            } else {
-                let popup_window = popup_window_adapter.window();
-                WindowInner::from_pub(popup_window).set_component(popup_componentrc);
-                popup_window.set_position(LogicalPosition::from_euclid(position));
-                popup_window.set_size(WindowSize::Logical(LogicalSize::from_euclid(size)));
+        let is_native = !Rc::ptr_eq(&parent_window_adapter, &popup_window_adapter);
 
-                popup_window_adapter.set_visible(true).expect("unable to show popup window");
-                (
-                    PopupWindowLocation::TopLevel(popup_window_adapter),
-                    Box::pin(PropertyTracker::new_with_dirty_handler(
-                        PopupWindowPropertiesTracker {
-                            parent_window_adapter_weak: parent_window_adapter_weak.clone(),
-                            popup_id,
-                        },
-                    )),
-                )
-            };
+        // Instantiating the popup runs `init` callbacks, which may call `focus()` (#15408).
+        // Focus changes need the popup's window to know its component, so set it already.
+        // `attach_component` comes after the size calculation below, because it writes the
+        // window's size into the root item.
+        if is_native {
+            let popup_window = WindowInner::from_pub(popup_window_adapter.window());
+            popup_window.component.replace(ItemTreeRc::downgrade(popup_componentrc));
+            popup_window.kind.set(Some(window_kind));
+        }
 
         let focus_item = if matches!(window_kind, WindowKind::ToolTip) {
             Default::default()
@@ -2444,6 +2597,82 @@ impl WindowInner {
             self.take_focus_item(&FocusEvent::FocusOut(FocusReason::PopupActivation))
                 .map(|item| item.downgrade())
                 .unwrap_or_default()
+        };
+
+        // Popups live in their own ItemTree, which was invisible to any
+        // earlier instantiation pass; materialize it before the layout queries below.
+        crate::item_tree::ensure_item_tree_instantiated(popup_componentrc);
+        let position = parent_item.map_to_native_window(
+            parent_item.geometry().origin + popup_access_position().to_euclid().to_vector(),
+        );
+
+        let (mut w, mut h) = if let Some(window_item) =
+            ItemRef::downcast_pin::<crate::items::WindowItem>(popup_root)
+        {
+            (window_item.width(), window_item.height())
+        } else {
+            (LogicalLength::zero(), LogicalLength::zero())
+        };
+
+        let layout_info_h =
+            popup_component.as_ref().layout_info(crate::layout::Orientation::Horizontal);
+        let layout_info_v =
+            popup_component.as_ref().layout_info(crate::layout::Orientation::Vertical);
+
+        if w <= LogicalLength::zero() {
+            w = LogicalLength::new(layout_info_h.preferred);
+        }
+        if h <= LogicalLength::zero() {
+            h = LogicalLength::new(layout_info_v.preferred);
+        }
+        w = w.max(LogicalLength::new(layout_info_h.min)).min(LogicalLength::new(layout_info_h.max));
+        h = h.max(LogicalLength::new(layout_info_v.min)).min(LogicalLength::new(layout_info_v.max));
+
+        let size = crate::lengths::LogicalSize::from_lengths(w, h);
+
+        if let Some(window_item) = ItemRef::downcast_pin(popup_root) {
+            let width_property =
+                crate::items::WindowItem::FIELD_OFFSETS.width().apply_pin(window_item);
+            let height_property =
+                crate::items::WindowItem::FIELD_OFFSETS.height().apply_pin(window_item);
+            width_property.set(size.width_length());
+            height_property.set(size.height_length());
+        };
+
+        // If the window adapter of the popup window and the parent window are equal, create a ChildWindow
+        // because we weren't able to create a dedicated popup adapter (for example if the backend does not support it).
+        let (location, properties_tracker) = if !is_native {
+            // Tooltips may extend past the window (e.g. above/left of the anchor); do not clamp.
+            let clip_region = Some(LogicalRect::new(
+                LogicalPoint::new(0.0 as crate::Coord, 0.0 as crate::Coord),
+                self.window_adapter().size().to_logical(self.scale_factor()).to_euclid(),
+            ));
+            let rect = popup::place_popup(
+                popup::Placement::Fixed(LogicalRect::new(position, size)),
+                &clip_region,
+            );
+            self.window_adapter().request_redraw();
+            (
+                PopupWindowLocation::ChildWindow(rect.origin),
+                Box::pin(PropertyTracker::new_with_dirty_handler(PopupWindowPropertiesTracker {
+                    parent_window_adapter_weak: parent_window_adapter_weak.clone(),
+                    popup_id,
+                })),
+            )
+        } else {
+            let popup_window = popup_window_adapter.window();
+            WindowInner::from_pub(popup_window).attach_component(popup_componentrc);
+            popup_window.set_position(LogicalPosition::from_euclid(position));
+            popup_window.set_size(WindowSize::Logical(LogicalSize::from_euclid(size)));
+
+            popup_window_adapter.set_visible(true).expect("unable to show popup window");
+            (
+                PopupWindowLocation::TopLevel(popup_window_adapter),
+                Box::pin(PropertyTracker::new_with_dirty_handler(PopupWindowPropertiesTracker {
+                    parent_window_adapter_weak: parent_window_adapter_weak.clone(),
+                    popup_id,
+                })),
+            )
         };
 
         // Reflect the freshly shown popup in the parent's `is-open` property; the matching `false` is
@@ -2513,6 +2742,8 @@ impl WindowInner {
                 }
             }
             PopupWindowLocation::TopLevel(adapter) => {
+                WindowInner::from_pub(adapter.window()).close_all_popups();
+                WindowInner::from_pub(adapter.window()).kind.set(None);
                 let _ = adapter.set_visible(false);
             }
         }
@@ -2577,6 +2808,31 @@ impl WindowInner {
         for popup in popups {
             self.close_popup_impl(&popup);
         }
+    }
+
+    /// Returns the outermost popup that can auto-close and sits above the
+    /// topmost no-auto-close popup in the chain of native popups.
+    fn outermost_auto_close_popup_in_chain(&self) -> Option<(WindowAdapterRc, NonZeroU32)> {
+        let mut to_close = None;
+        let mut window_adapter = self.window_adapter();
+        loop {
+            let next = {
+                let window = WindowInner::from_pub(window_adapter.window());
+                let popups = window.active_popups.borrow();
+                let Some(popup) = popups.last() else { break };
+                if popup.close_policy == PopupClosePolicy::NoAutoClose {
+                    to_close = None;
+                } else if to_close.is_none() {
+                    to_close = Some((window_adapter.clone(), popup.popup_id));
+                }
+                match &popup.location {
+                    PopupWindowLocation::TopLevel(adapter) => adapter.clone(),
+                    PopupWindowLocation::ChildWindow(_) => break,
+                }
+            };
+            window_adapter = next;
+        }
+        to_close
     }
 
     /// Close the top-most popup.
@@ -2965,6 +3221,25 @@ pub mod ffi {
     #[repr(C)]
     pub struct WindowAdapterRcOpaque(*const c_void, *const c_void);
 
+    /// The fields of [`crate::api::WindowOptions`], for the duration of one call.
+    #[repr(C)]
+    pub struct WindowOptions {
+        /// Null when the window has no parent.
+        pub parent: *const WindowAdapterRcOpaque,
+    }
+
+    impl WindowOptions {
+        /// # Safety
+        /// `parent` must be null or point to a valid `WindowAdapterRcOpaque`.
+        unsafe fn to_window_options(&self) -> crate::api::WindowOptions {
+            let options = crate::api::WindowOptions::default();
+            match unsafe { (self.parent as *const Rc<dyn WindowAdapter>).as_ref() } {
+                Some(parent) => options.with_parent(parent.window()),
+                None => options,
+            }
+        }
+    }
+
     /// Releases the reference to the windowrc held by handle.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_windowrc_drop(handle: *mut WindowAdapterRcOpaque) {
@@ -3015,6 +3290,23 @@ pub mod ffi {
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
 
             window_adapter.window().show().unwrap();
+        }
+    }
+
+    /// Shows the window with the given options.
+    /// Returns false if the window is already shown and the options have a parent.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_show_with_options(
+        handle: *const WindowAdapterRcOpaque,
+        options: &WindowOptions,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            match window_adapter.window().show_with_options(options.to_window_options()) {
+                Ok(()) => true,
+                Err(PlatformError::Unsupported) => false,
+                Err(err) => panic!("{err}"),
+            }
         }
     }
 
@@ -3228,10 +3520,10 @@ pub mod ffi {
                     let cpp_graphics_api = match graphics_api {
                         crate::api::GraphicsAPI::NativeOpenGL { .. } => GraphicsAPI::OpenGL,
                         crate::api::GraphicsAPI::WebGL { .. } => unreachable!(), // We don't support wasm with C++
-                        #[cfg(feature = "unstable-wgpu-29")]
-                        crate::api::GraphicsAPI::WGPU29 { .. } => GraphicsAPI::Inaccessible, // There is no C++ API for wgpu (maybe wgpu c in the future?)
                         #[cfg(feature = "unstable-wgpu-30")]
                         crate::api::GraphicsAPI::WGPU30 { .. } => GraphicsAPI::Inaccessible, // There is no C++ API for wgpu (maybe wgpu c in the future?)
+                        #[cfg(feature = "unstable-wgpu-31")]
+                        crate::api::GraphicsAPI::WGPU31 { .. } => GraphicsAPI::Inaccessible, // There is no C++ API for wgpu (maybe wgpu c in the future?)
                     };
                     (self.callback)(state, cpp_graphics_api, self.user_data)
                 }
