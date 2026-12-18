@@ -67,3 +67,52 @@ fn shaped_paths_follow_property_and_size_changes() {
         fresh.hide().unwrap();
     }
 }
+
+/// An inner shadow that covers its Rectangle has the Rectangle's shape when a `square`
+/// corner has a radius that would overlap the round corners.
+#[test]
+fn inner_shadow_follows_square_corner_with_radius() {
+    if !crate::init() {
+        return;
+    }
+    let component = compile(
+        r#"
+        component Shape inherits Rectangle {
+            y: 10px;
+            width: 60px;
+            height: 60px;
+            border-top-left-radius: 60px;
+            border-top-right-radius: 30px;
+            border-bottom-right-radius: 30px;
+            border-bottom-left-radius: 30px;
+            corner-top-left-shape: square;
+        }
+        export component TestCase inherits Window {
+            width: 160px;
+            height: 80px;
+            background: white;
+            Shape {
+                x: 10px;
+                background: black;
+            }
+            Shape {
+                x: 90px;
+                inner-shadow-color: black;
+                inner-shadow-spread: 40px;
+            }
+        }
+        "#,
+    )
+    .create()
+    .unwrap();
+    component.show().unwrap();
+    let image = component.window().take_snapshot().unwrap();
+    let width = image.width() as usize;
+    let pixels = image.as_slice();
+    for y in 10..70 {
+        for x in 10..70 {
+            let (fill, shadow) = (pixels[y * width + x], pixels[y * width + x + 80]);
+            assert!(fill.r.abs_diff(shadow.r) <= 16, "pixel {x},{y}: {fill:?} != {shadow:?}");
+        }
+    }
+}

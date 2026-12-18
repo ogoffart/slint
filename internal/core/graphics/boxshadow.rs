@@ -150,6 +150,11 @@ impl BoxShadowOptions {
         } else {
             (0., 0.)
         };
+        let radius = box_shadow.logical_border_radius().cast() * scale_factor;
+        let corner_shape = box_shadow.logical_corner_shape();
+        let radius = corner_shape
+            .rounded_rect_radius(radius)
+            .map_or(radius, |r| r.fit_to(euclid::size2(width.get(), height.get())));
         let source = if inset {
             None
         } else {
@@ -182,9 +187,8 @@ impl BoxShadowOptions {
             height,
             color,
             blur: box_shadow.blur().cast() * scale_factor, // This effectively becomes the blur radius, so scale to physical pixels
-            radius: (box_shadow.logical_border_radius().cast() * scale_factor)
-                .fit_to(euclid::size2(width.get(), height.get())),
-            corner_shape: box_shadow.logical_corner_shape(),
+            radius,
+            corner_shape,
             spread: box_shadow.spread().cast() * scale_factor,
             inset,
             offset_x_inset,
