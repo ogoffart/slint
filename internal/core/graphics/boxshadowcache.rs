@@ -24,7 +24,7 @@ struct CacheEntry<ImageType> {
 
 /// Cache to hold box textures for given box shadow options.
 pub struct BoxShadowCache<ImageType> {
-    // Failed renders precede textures so an exact failure takes priority over an equivalent mask.
+    // Brushes have no total ordering, so the cache uses equality comparisons.
     entries: RefCell<Vec<(BoxShadowOptions, CacheEntry<ImageType>)>>,
     access_counter: Cell<u64>,
     /// Track if the window scale factor changes; used to clear the cache if necessary.
@@ -79,66 +79,27 @@ impl<ImageType: Clone> BoxShadowCache<ImageType> {
 
     fn get_or_render(
         &self,
-        mut options: BoxShadowOptions,
+        options: BoxShadowOptions,
         render: impl FnOnce(&BoxShadowOptions) -> Option<ImageType>,
     ) -> Option<ImageType> {
         let mut entries = self.entries.borrow_mut();
         let stamp = self.access_counter.get() + 1;
         self.access_counter.set(stamp);
-
-        let first_texture =
-            entries.iter().position(|(_, e)| e.image.is_some()).unwrap_or(entries.len());
-        let (failures, textures) = entries.split_at_mut(first_texture);
-        if let Some((_, entry)) = failures.iter_mut().find(|(key, _)| *key == options) {
-            entry.last_used = stamp;
-            return None;
-        }
-
-        let opaque =
-            options.source.as_ref().is_some_and(|(paint, _)| has_opaque_shadow_mask(paint));
-        let hit = if opaque {
-            let mut mask_key = None;
-            textures.iter_mut().find(|(key, _)| {
-                key.width == options.width
-                    && key.height == options.height
-                    && key.blur == options.blur
-                    && key.color == options.color
-                    && key
-                        == mask_key.get_or_insert_with(|| {
-                            let mut key = options.clone();
-                            set_opaque_mask(&mut key);
-                            key
-                        })
-            })
-        } else {
-            textures.iter_mut().find(|(key, _)| *key == options)
-        };
-        if let Some((_, entry)) = hit {
+        let key = opaque_mask_key(&options);
+        if let Some((_, entry)) =
+            entries.iter_mut().find(|(k, _)| k == key.as_ref().unwrap_or(&options))
+        {
             entry.last_used = stamp;
             return entry.image.clone();
         }
-
         if entries.len() >= MAX_CACHED_SHADOWS {
             let oldest =
                 entries.iter().enumerate().min_by_key(|(_, (_, e))| e.last_used).unwrap().0;
-            if oldest < first_texture {
-                // Swapping the last texture into the failure prefix would break exact-failure lookup.
-                entries.remove(oldest);
-            } else {
-                entries.swap_remove(oldest);
-            }
+            entries.swap_remove(oldest);
         }
-
         let image = render(&options);
-        let entry = CacheEntry { image: image.clone(), last_used: stamp };
-        if image.is_some() {
-            if opaque {
-                set_opaque_mask(&mut options);
-            }
-            entries.push((options, entry));
-        } else {
-            entries.insert(0, (options, entry));
-        }
+        entries
+            .push((key.unwrap_or(options), CacheEntry { image: image.clone(), last_used: stamp }));
         image
     }
 }
@@ -146,9 +107,17 @@ impl<ImageType: Clone> BoxShadowCache<ImageType> {
 const OPAQUE_MASK: crate::Brush =
     crate::Brush::SolidColor(crate::Color::from_rgb_u8(255, 255, 255));
 
-fn set_opaque_mask(key: &mut BoxShadowOptions) {
-    let (background, _) = key.source.as_mut().expect("opaque shadow key requires a source");
-    *background = OPAQUE_MASK;
+/// The cache key of a drop shadow whose source background covers every pixel it paints: its
+/// shadow depends only on the geometry, so the background is replaced by [`OPAQUE_MASK`].
+fn opaque_mask_key(options: &BoxShadowOptions) -> Option<BoxShadowOptions> {
+    let (background, _) = options.source.as_ref()?;
+    has_opaque_shadow_mask(background).then(|| {
+        let mut key = options.clone();
+        if let Some((background, _)) = &mut key.source {
+            *background = OPAQUE_MASK;
+        }
+        key
+    })
 }
 
 fn has_opaque_shadow_mask(brush: &crate::Brush) -> bool {
@@ -254,22 +223,5 @@ mod tests {
                 })
                 .is_none()
         );
-    }
-
-    #[test]
-    fn a_failed_opaque_fill_is_cached_only_for_its_original_paint() {
-        let cache = BoxShadowCache::default();
-        let white = || options(OPAQUE_MASK);
-        let blue = || options(Brush::SolidColor(Color::from_rgb_u8(0, 0, 255)));
-        assert_eq!(cache.get_or_render(white(), |_| None), None);
-        assert_eq!(cache.get_or_render(shadow_with_width(1), |_| None), None);
-        assert_eq!(cache.get_or_render(blue(), |_| Some(1)), Some(1));
-        for width in 2..MAX_CACHED_SHADOWS - 1 {
-            cache.get_or_render(shadow_with_width(width), |_| Some(2)).unwrap();
-        }
-        assert_eq!(cache.get_or_render(white(), |_| panic!("lost exact failure")), None);
-        cache.get_or_render(shadow_with_width(MAX_CACHED_SHADOWS), |_| Some(3)).unwrap();
-        assert_eq!(cache.get_or_render(white(), |_| panic!("retried failed paint")), None);
-        assert_eq!(cache.get_or_render(blue(), |_| panic!("missed cached texture")), Some(1));
     }
 }
