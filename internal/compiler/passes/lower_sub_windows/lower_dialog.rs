@@ -186,20 +186,13 @@ pub fn lower_dialog_layout(
                                         callback_name,
                                         PropertyDeclaration {
                                             property_type: clicked_ty,
-                                            node: None,
                                             expose_in_public_api: true,
                                             is_alias: Some(NamedReference::new(
                                                 layout_child,
                                                 SmolStr::new_static("clicked"),
                                             )),
                                             visibility: PropertyVisibility::InOut,
-                                            pure: None,
-                                            shadowed_name: None,
-                                            shadowable: false,
-                                            testable: false,
-                                            moved_from: None,
-                                            deprecated: None,
-                                            synthesized: false,
+                                            ..Default::default()
                                         },
                                     );
                                 }
