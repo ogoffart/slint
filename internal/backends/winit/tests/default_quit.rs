@@ -57,7 +57,7 @@ fn main() {
         return;
     }
     slint::slint! {
-        #[edition = "1.19"]
+        #[edition = "1.20"]
         export component PlainApp inherits Window {
             width: 100px;
             height: 100px;
