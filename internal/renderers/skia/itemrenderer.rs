@@ -989,12 +989,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             backdrop_blur.logical_corner_shape(),
             0.,
         );
-        if clip.is_rounded() {
-            let (rect, radius) = clip.rounded_rect();
-            self.combine_clip(rect.cast(), radius.cast());
-        } else {
-            self.combine_shaped_clip(self_rc, clip);
-        }
+        self.combine_shaped_clip(self_rc, clip);
         let paint = Self::backdrop_layer_paint(self.current_state.alpha);
         let layer = skia_safe::canvas::SaveLayerRec::default()
             .bounds(&bounds)
@@ -1013,6 +1008,10 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
     }
 
     fn combine_shaped_clip(&mut self, item_rc: &ItemRc, clip: ShapedRect<LogicalPx>) -> bool {
+        if clip.is_rounded() {
+            let (rect, radius) = clip.rounded_rect();
+            return self.combine_clip(rect.cast(), radius.cast());
+        }
         let clip = clip.scale(self.scale_factor);
         let (_, path) = self.shaped_path_cache.clip.get_or_update_cache_entry_unless(
             item_rc,
