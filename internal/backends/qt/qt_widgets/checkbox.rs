@@ -112,8 +112,6 @@ impl Item for NativeCheckBox {
             | MouseEvent::PinchGesture { .. }
             | MouseEvent::RotationGesture { .. }
             | MouseEvent::DragMove { .. } => InputEventResult::EventIgnored,
-            // Make sure that generally mouse events are accepted, so that the hover state is
-            // correctly updated
             MouseEvent::Pressed { button: PointerEventButton::Left, .. } => {
                 WindowInner::from_pub(window_adapter.window()).set_focus_item(
                     self_rc,
@@ -122,6 +120,8 @@ impl Item for NativeCheckBox {
                 );
                 InputEventResult::EventAccepted
             }
+            // Make sure that generally mouse events are accepted, so that the hover state is
+            // correctly updated
             MouseEvent::Exit | MouseEvent::Moved { .. } | MouseEvent::Pressed { .. } => {
                 InputEventResult::EventAccepted
             }
