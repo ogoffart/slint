@@ -75,8 +75,7 @@ impl From<&PyProperty> for python_ast::Field {
         Field {
             name: prop.name.clone(),
             ty: Some(PyType { name: prop.ty.clone(), optional: false }),
-            default_value: None,
-            needs_type_ignore_comment: false,
+            ..Default::default()
         }
     }
 }
@@ -125,17 +124,19 @@ impl PyComponent {
                 .map(|glob| Field {
                     name: glob.name.clone(),
                     ty: Some(PyType { name: glob.name.clone(), optional: false }),
-                    default_value: None,
-                    needs_type_ignore_comment: false,
+                    ..Default::default()
                 }),
             )
-            .map(|mut field: Field| {
-                const SLINT_COMPONENT_MEMBERS: [&str; 4] = ["show", "hide", "run", "window"];
-                field.needs_type_ignore_comment = matches!(ty, ComponentType::Component { .. })
-                    && SLINT_COMPONENT_MEMBERS.contains(&field.name.as_str());
-                field
-            })
             .collect();
+
+        if class.super_class.is_some() {
+            // The public members of `slint.Component` in `api/python/slint/slint/__init__.py`.
+            const SLINT_COMPONENT_MEMBERS: [&str; 4] = ["show", "hide", "run", "window"];
+            for field in &mut class.fields {
+                field.needs_type_ignore_comment =
+                    SLINT_COMPONENT_MEMBERS.contains(&field.name.as_str());
+            }
+        }
 
         file.declarations.push(python_ast::Declaration::Class(class));
 
@@ -210,8 +211,7 @@ impl From<&PyStruct> for python_ast::Declaration {
             .map(|field| Field {
                 name: field.name.clone(),
                 ty: Some(PyType { name: field.ty.clone(), optional: false }),
-                default_value: None,
-                needs_type_ignore_comment: false,
+                ..Default::default()
             })
             .collect::<Vec<_>>();
 
@@ -290,7 +290,7 @@ impl From<&PyEnum> for python_ast::Declaration {
                     name: variant.name.clone(),
                     ty: None,
                     default_value: Some(format_smolstr!("\"{}\"", variant.strvalue)),
-                    needs_type_ignore_comment: false,
+                    ..Default::default()
                 })
                 .collect(),
             function_declarations: Vec::new(),
@@ -520,7 +520,7 @@ mod python_ast {
         }
     }
 
-    #[derive(Debug, Clone)]
+    #[derive(Debug, Clone, Default)]
     pub struct Field {
         pub name: SmolStr,
         pub ty: Option<PyType>,
