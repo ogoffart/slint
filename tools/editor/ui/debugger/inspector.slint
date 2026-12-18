@@ -29,6 +29,8 @@ component ElementRow inherits Rectangle {
     callback clicked();
 
     property <string> truncated-text: @tr("Only some children shown, not updated");
+    property <bool> expandable: root.element.expansion != DebuggerElementExpansion.leaf;
+    property <bool> expanded: root.element.expansion == DebuggerElementExpansion.expanded;
 
     height: Style.tree.row.height;
     border-radius: Style.tree.row.radius;
@@ -38,8 +40,8 @@ component ElementRow inherits Rectangle {
     accessible-role: list-item;
     accessible-label: root.element.id != "" ? "\{root.element.type-name} \{root.element.id}" : root.element.type-name;
     accessible-item-selected: root.element.selected;
-    accessible-expandable: root.element.expansion != DebuggerElementExpansion.leaf;
-    accessible-expanded: root.element.expansion == DebuggerElementExpansion.expanded;
+    accessible-expandable: root.expandable;
+    accessible-expanded: root.expanded;
     accessible-description: root.element.truncated ? root.truncated-text : "";
 
     touch := TouchArea {
@@ -55,10 +57,10 @@ component ElementRow inherits Rectangle {
             width: Metrics.icon-small;
 
             Image {
-                visible: root.element.expansion != DebuggerElementExpansion.leaf;
+                visible: root.expandable;
                 width: Metrics.icon-small;
                 height: Metrics.icon-small;
-                source: root.element.expansion == DebuggerElementExpansion.expanded ? Icons.chevron-down : Icons.chevron-right;
+                source: root.expanded ? Icons.chevron-down : Icons.chevron-right;
                 colorize: Style.tree.row.muted;
             }
         }
