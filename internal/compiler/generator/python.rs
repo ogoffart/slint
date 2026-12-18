@@ -130,7 +130,7 @@ impl PyComponent {
                 }),
             )
             .map(|mut field: Field| {
-                const SLINT_COMPONENT_MEMBERS: [&str; 3] = ["show", "hide", "run"];
+                const SLINT_COMPONENT_MEMBERS: [&str; 4] = ["show", "hide", "run", "window"];
                 field.needs_type_ignore_comment = matches!(ty, ComponentType::Component { .. })
                     && SLINT_COMPONENT_MEMBERS.contains(&field.name.as_str());
                 field
