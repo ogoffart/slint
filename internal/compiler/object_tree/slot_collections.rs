@@ -30,18 +30,20 @@ pub(crate) fn indexed_member(metadata: &ElementRc, name: SmolStr, ty: Type) -> N
 
 pub(crate) fn prepare_indexed_member(
     metadata: &ElementRc,
-    reference: &NamedReference,
+    name: &SmolStr,
     symbols: &crate::symbol_counters::SymbolCounters,
 ) -> NamedReference {
-    if !Rc::ptr_eq(&reference.element(), metadata) {
-        return reference.clone();
-    }
-    if let Some(alias) = &metadata.borrow().property_declarations[reference.name()].is_alias {
-        return alias.clone();
-    }
+    let ty = {
+        let metadata = metadata.borrow();
+        let declaration = &metadata.property_declarations[name];
+        if let Some(alias) = &declaration.is_alias {
+            return alias.clone();
+        }
+        declaration.property_type.clone()
+    };
     let owner = metadata.borrow().enclosing_component.upgrade().unwrap();
-    let alias = create_indexed_reader(&owner.root_element, reference.ty(), symbols);
-    metadata.borrow_mut().property_declarations.get_mut(reference.name()).unwrap().is_alias =
+    let alias = create_indexed_reader(&owner.root_element, ty, symbols);
+    metadata.borrow_mut().property_declarations.get_mut(name).unwrap().is_alias =
         Some(alias.clone());
     alias
 }

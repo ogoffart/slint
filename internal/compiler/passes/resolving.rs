@@ -2172,18 +2172,11 @@ impl Expression {
             if let Some(metadata) = metadata {
                 let name = crate::parser::normalize_identifier(field.text());
                 let owner = metadata.borrow().enclosing_component.upgrade().unwrap();
-                let slot = owner
-                    .declared_slots
-                    .borrow()
-                    .iter()
-                    .find(|slot| slot.name == metadata.borrow().id)
-                    .cloned()
-                    .unwrap();
-                let constraint = slot
-                    .interface
-                    .map(ElementType::Component)
-                    .or(slot.component_type)
-                    .unwrap_or_else(|| ctx.type_register.empty_type());
+                let slot =
+                    crate::object_tree::typed_slots::lookup_slot(&owner, &metadata.borrow().id)
+                        .unwrap();
+                let constraint =
+                    slot.constraint_type().unwrap_or_else(|| ctx.type_register.empty_type());
                 let lookup = constraint.lookup_property(&name, PropertyLookupMode::ComponentLocal);
                 if !lookup.property_type.is_property_type()
                     || matches!(

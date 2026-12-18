@@ -895,19 +895,12 @@ impl Expression {
                 else {
                     unreachable!()
                 };
-                ctx.with_reference_scope(
+                ctx.with_repeater_instance_scope(
                     *parent_level,
                     &local_reference.sub_component_path,
-                    |mut owner| {
-                        owner.repeater_index = Some(repeater_index);
-                        let child_ctx = EvaluationContext::new_sub_component(
-                            ctx.compilation_unit,
-                            *sub_component,
-                            (),
-                            Some(&owner),
-                        );
-                        visitor(&property.clone().into(), &child_ctx);
-                    },
+                    repeater_index,
+                    *sub_component,
+                    |child_ctx| visitor(&property.clone().into(), &child_ctx),
                 );
                 return;
             }
@@ -1256,18 +1249,41 @@ impl<'a, T> EvaluationContext<'a, T> {
             let view_ctx = EvaluationContext::new_sub_component(
                 self.compilation_unit,
                 view.sub_component,
-                (),
+                self.generator_state.clone(),
                 view.parent,
             );
-            view_ctx.with_reference_scope(source.parent_level, &[], |mut parent| {
-                parent.repeater_index = Some(source.repeater_index);
-                f(EvaluationContext::new_sub_component(
-                    self.compilation_unit,
-                    source.sub_component,
-                    self.generator_state.clone(),
-                    Some(&parent),
-                ))
-            })
+            view_ctx.with_repeater_instance_scope(
+                source.parent_level,
+                &[],
+                source.repeater_index,
+                source.sub_component,
+                f,
+            )
+        })
+    }
+
+    /// Calls `f` in the scope of an instance of the repeater `repeater_index`, which is in the
+    /// sub-component `parent_level` frames up and then down `sub_component_path`.
+    /// `sub_component` is the sub-component of the repeated instances.
+    pub fn with_repeater_instance_scope<R>(
+        &self,
+        parent_level: usize,
+        sub_component_path: &[SubComponentInstanceIdx],
+        repeater_index: super::RepeatedElementIdx,
+        sub_component: SubComponentIdx,
+        f: impl FnOnce(EvaluationContext<'_, T>) -> R,
+    ) -> R
+    where
+        T: Clone,
+    {
+        self.with_reference_scope(parent_level, sub_component_path, |mut parent| {
+            parent.repeater_index = Some(repeater_index);
+            f(EvaluationContext::new_sub_component(
+                self.compilation_unit,
+                sub_component,
+                self.generator_state.clone(),
+                Some(&parent),
+            ))
         })
     }
 

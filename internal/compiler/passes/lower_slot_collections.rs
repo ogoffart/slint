@@ -142,11 +142,8 @@ pub(super) fn lower_slot_collections(
             .cloned()
             .collect::<Vec<_>>();
         for name in names {
-            let function = slot_collections::prepare_indexed_member(
-                &contract.metadata,
-                &NamedReference::new(&contract.metadata, name.clone()),
-                symbols,
-            );
+            let function =
+                slot_collections::prepare_indexed_member(&contract.metadata, &name, symbols);
             contract.indexed_members.push(IndexedMember {
                 name: name.strip_prefix(slot_collections::INDEXED_MEMBER_PREFIX).unwrap().into(),
                 function,

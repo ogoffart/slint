@@ -41,18 +41,34 @@ impl ExpressionLoweringCtx<'_> {
     pub(super) fn collection_source(&self) -> Option<super::CollectionSource> {
         let parent = self.component.parent_element()?;
         let source = parent.borrow().collection_source.as_ref()?.upgrade()?;
-        let owner = source.borrow().enclosing_component.upgrade().unwrap();
+        let (parent_level, repeater_index) = self.repeater_reference(&source);
+        Some(super::CollectionSource {
+            parent_level,
+            repeater_index,
+            sub_component: self.state.sub_component_idx(source.borrow().base_type.as_component()),
+        })
+    }
+
+    /// How many parent contexts up the repeated `element` is, and its repeater there.
+    fn repeater_reference(&self, element: &ElementRc) -> (usize, super::RepeatedElementIdx) {
+        let owner = element.borrow().enclosing_component.upgrade().unwrap();
         let (parent_level, owner_context) = self.find_component(&owner);
         let LoweredElement::Repeated { repeated_index } =
-            owner_context.mapping.element_mapping[&source.clone().into()]
+            owner_context.mapping.element_mapping[&element.clone().into()]
         else {
             unreachable!()
         };
-        Some(super::CollectionSource {
-            parent_level,
-            repeater_index: repeated_index,
-            sub_component: self.state.sub_component_idx(source.borrow().base_type.as_component()),
-        })
+        (parent_level, repeated_index)
+    }
+
+    /// The reference to `nr` from the sub-component that declares it.
+    fn local_member_reference(&self, nr: &NamedReference) -> LocalMemberReference {
+        let MemberReference::Relative { parent_level: 0, local_reference } =
+            self.state.map_property_reference(nr)
+        else {
+            unreachable!()
+        };
+        local_reference
     }
 
     /// How many parent contexts up `enclosing` is, together with its lowering context.
@@ -85,16 +101,11 @@ impl ExpressionLoweringCtx<'_> {
                     parent.borrow().collection_source.as_ref().and_then(Weak::upgrade)
                 && Rc::ptr_eq(source.borrow().base_type.as_component(), enclosing)
             {
-                let MemberReference::Relative { parent_level: 0, local_reference } =
-                    self.state.map_property_reference(from)
-                else {
-                    unreachable!()
-                };
                 return MemberReference::Repeated {
                     parent_level: view_level,
                     sub_component_path: Vec::new(),
                     sub_component: self.state.sub_component_idx(enclosing),
-                    local_reference,
+                    local_reference: self.local_member_reference(from),
                 };
             }
             view = context.parent;
@@ -167,19 +178,9 @@ pub fn lower_expression(
             llr_Expression::PropertyReference(ctx.map_property_reference(property))
         }
         tree_Expression::IndexedPropertyReference { repeater: Some(repeater), property, index } => {
-            let element = repeater.upgrade().unwrap();
-            let owner = element.borrow().enclosing_component.upgrade().unwrap();
-            let (parent_level, owner_context) = ctx.find_component(&owner);
-            let LoweredElement::Repeated { repeated_index } =
-                owner_context.mapping.element_mapping[&element.clone().into()]
-            else {
-                unreachable!()
-            };
-            let MemberReference::Relative { parent_level: 0, local_reference } =
-                ctx.state.map_property_reference(property)
-            else {
-                unreachable!()
-            };
+            let (parent_level, repeated_index) =
+                ctx.repeater_reference(&repeater.upgrade().unwrap());
+            let local_reference = ctx.local_member_reference(property);
             llr_Expression::RepeaterPropertyReference {
                 repeater: Box::new(MemberReference::Relative {
                     parent_level,
