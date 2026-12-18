@@ -28,11 +28,31 @@ use skia_safe::{Matrix, TileMode};
 
 pub type SkiaBoxShadowCache = BoxShadowCache<ItemImage>;
 
-/// The paths of a `BorderRectangle` with [`BorderRectLayout::shaped`] corners.
-pub type ShapedBorderCache = ItemCache<(ShapedBorderRect, ShapedPaths)>;
+/// The paths of items with corners that don't draw as a rounded rectangle.
+#[derive(Default)]
+pub struct ShapedPathCache {
+    /// The paths of a `BorderRectangle` with [`BorderRectLayout::shaped`] corners.
+    border: ItemCache<(ShapedBorderRect, ShapedPaths)>,
+    /// The path a shaped clip clips to.
+    clip: ItemCache<(ShapedRect<PhysicalPx>, skia_safe::Path)>,
+}
 
-/// The path an item with corners that don't draw as a rounded rectangle clips to.
-pub type ShapedClipCache = ItemCache<(ShapedRect<PhysicalPx>, skia_safe::Path)>;
+impl ShapedPathCache {
+    pub fn clear_all(&self) {
+        self.border.clear_all();
+        self.clip.clear_all();
+    }
+
+    pub fn clear_cache_if_scale_factor_changed(&self, window: &i_slint_core::api::Window) {
+        self.border.clear_cache_if_scale_factor_changed(window);
+        self.clip.clear_cache_if_scale_factor_changed(window);
+    }
+
+    pub fn component_destroyed(&self, component: i_slint_core::item_tree::ItemTreeRef) {
+        self.border.component_destroyed(component);
+        self.clip.component_destroyed(component);
+    }
+}
 
 #[derive(Clone, Copy)]
 struct RenderState {
@@ -56,8 +76,7 @@ pub struct SkiaItemRenderer<'a> {
     shared_image_cache: &'a super::cached_image::ImageCache,
     layer_cache: &'a ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
     path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
-    shaped_border_cache: &'a ShapedBorderCache,
-    shaped_clip_cache: &'a ShapedClipCache,
+    shaped_path_cache: &'a ShapedPathCache,
     text_layout_cache: &'a sharedparley::TextLayoutCache,
     box_shadow_cache: &'a SkiaBoxShadowCache,
 }
@@ -77,8 +96,7 @@ impl<'a> SkiaItemRenderer<'a> {
         shared_image_cache: &'a super::cached_image::ImageCache,
         layer_cache: &'a ItemCache<Option<(PhysicalPoint, skia_safe::Image)>>,
         path_cache: &'a ItemCache<Option<(Vector2D<f32, PhysicalPx>, skia_safe::Path)>>,
-        shaped_border_cache: &'a ShapedBorderCache,
-        shaped_clip_cache: &'a ShapedClipCache,
+        shaped_path_cache: &'a ShapedPathCache,
         text_layout_cache: &'a sharedparley::TextLayoutCache,
         box_shadow_cache: &'a SkiaBoxShadowCache,
     ) -> Self {
@@ -96,8 +114,7 @@ impl<'a> SkiaItemRenderer<'a> {
             shared_image_cache,
             layer_cache,
             path_cache,
-            shaped_border_cache,
-            shaped_clip_cache,
+            shaped_path_cache,
             text_layout_cache,
             box_shadow_cache,
         }
@@ -706,7 +723,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         let brush_height = layout.brush_size.height_length();
 
         if let Some(shaped) = layout.shaped {
-            let (_, paths) = self.shaped_border_cache.get_or_update_cache_entry_unless(
+            let (_, paths) = self.shaped_path_cache.border.get_or_update_cache_entry_unless(
                 self_rc,
                 || (shaped, shaped_paths(&shaped)),
                 |(cached, _)| *cached != shaped,
@@ -997,7 +1014,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
 
     fn combine_shaped_clip(&mut self, item_rc: &ItemRc, clip: ShapedRect<LogicalPx>) -> bool {
         let clip = clip.scale(self.scale_factor);
-        let (_, path) = self.shaped_clip_cache.get_or_update_cache_entry_unless(
+        let (_, path) = self.shaped_path_cache.clip.get_or_update_cache_entry_unless(
             item_rc,
             || (clip, shaped_path(&clip)),
             |(cached, _)| *cached != clip,
@@ -1203,8 +1220,7 @@ impl<'a> LayerRenderer<'a> for SkiaItemRenderer<'a> {
             self.shared_image_cache,
             self.layer_cache,
             self.path_cache,
-            self.shaped_border_cache,
-            self.shaped_clip_cache,
+            self.shaped_path_cache,
             self.text_layout_cache,
             self.box_shadow_cache,
         );
