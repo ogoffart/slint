@@ -749,15 +749,9 @@ impl JavaHelper {
                 return Ok(None);
             }
             let view = helper.get_input_view(env)?;
-            // accesskit_android uses version 0.21 of the jni crate, while this crate uses
-            // version 0.22. Both wrap the same JNI environment and object reference, which
-            // only need to stay valid for this call.
-            let mut env_021 = unsafe { jni_021::JNIEnv::from_raw(env.get_raw().cast()) }
-                .map_err(|_| jni::errors::Error::NullPtr("JNIEnv"))?;
-            let view_021 = unsafe { jni_021::objects::JObject::from_raw(view.as_raw().cast()) };
             Ok(Some(accesskit_android::InjectingAdapter::new(
-                &mut env_021,
-                &view_021,
+                env,
+                &view,
                 activation_handler,
                 action_handler,
             )))
