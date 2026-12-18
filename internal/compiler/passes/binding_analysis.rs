@@ -274,12 +274,11 @@ fn analyze_element(
                 process_property(&nr.clone().into(), P, context, reverse_aliases, diag);
             });
         }
-        component.timers.borrow().iter().for_each(|t| {
-            process_property(&t.interval.clone().into(), P, context, reverse_aliases, diag);
-            process_property(&t.running.clone().into(), P, context, reverse_aliases, diag);
-            process_property(&t.triggered.clone().into(), P, context, reverse_aliases, diag);
-            process_property(&t.repeat.clone().into(), P, context, reverse_aliases, diag);
-        });
+        for timer in component.timers.borrow_mut().iter_mut() {
+            timer.visit_named_references(&mut |nr| {
+                process_property(&nr.clone().into(), P, context, reverse_aliases, diag);
+            });
+        }
     }
 
     if let Some(repeated) = &elem.borrow().repeated {

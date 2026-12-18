@@ -424,6 +424,16 @@ pub struct Timer {
     pub element: ElementWeak,
 }
 
+impl Timer {
+    /// Visits the references to the properties and callback of the timer element.
+    pub fn visit_named_references(&mut self, vis: &mut dyn FnMut(&mut NamedReference)) {
+        vis(&mut self.interval);
+        vis(&mut self.triggered);
+        vis(&mut self.running);
+        vis(&mut self.repeat);
+    }
+}
+
 /// Key used for the default slot's insertion point and slot-target maps.
 /// Not a valid Slint identifier, so it can never collide with a user-declared slot name.
 pub const DEFAULT_SLOT_NAME: &str = "@children";
@@ -4210,12 +4220,7 @@ fn visit_all_named_references_dyn(component: &Component, vis: &mut dyn FnMut(&mu
                     .borrow_mut()
                     .iter_mut()
                     .for_each(|p| p.visit_named_references(vis));
-                compo.timers.borrow_mut().iter_mut().for_each(|t| {
-                    vis(&mut t.interval);
-                    vis(&mut t.triggered);
-                    vis(&mut t.running);
-                    vis(&mut t.repeat);
-                });
+                compo.timers.borrow_mut().iter_mut().for_each(|t| t.visit_named_references(vis));
                 for o in compo.optimized_elements.borrow().iter() {
                     visit_element_expressions(&o.element, |expr, _, _| {
                         visit_named_references_in_expression_dyn(expr, vis)

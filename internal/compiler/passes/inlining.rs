@@ -615,10 +615,7 @@ fn inline_element(
         p.visit_named_references(&mut |nr| fixup_reference(nr, &mapping));
     }
     for t in root_component.timers.borrow_mut().iter_mut() {
-        fixup_reference(&mut t.interval, &mapping);
-        fixup_reference(&mut t.running, &mapping);
-        fixup_reference(&mut t.triggered, &mapping);
-        fixup_reference(&mut t.repeat, &mapping);
+        t.visit_named_references(&mut |nr| fixup_reference(nr, &mapping));
     }
     // If some element were moved into PopupWindow, we need to report error if they are used outside of the popup window.
     if !moved_into_popup.is_empty() {
@@ -811,10 +808,7 @@ fn duplicate_sub_component(
         p.visit_named_references(&mut |nr| fixup_reference(nr, mapping));
     }
     for t in new_component.timers.borrow_mut().iter_mut() {
-        fixup_reference(&mut t.interval, mapping);
-        fixup_reference(&mut t.running, mapping);
-        fixup_reference(&mut t.triggered, mapping);
-        fixup_reference(&mut t.repeat, mapping);
+        t.visit_named_references(&mut |nr| fixup_reference(nr, mapping));
         if let Some(e) = mapping.get(&element_key(t.element.upgrade().unwrap())) {
             t.element = Rc::downgrade(e);
         }
