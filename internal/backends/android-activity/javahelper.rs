@@ -1,12 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell: ignore dalvik jboolean jfloat jint jlong
-#![allow(
-    deprecated,
-    reason = "jni's bind_java_type! calls AtomicBool::fetch_update: https://github.com/jni-rs/jni-rs/issues/846"
-)]
-
 use super::*;
 use i_slint_common::unicode_utils::{
     byte_offset_to_utf16_offset, utf16_offset_to_byte_offset_clamped,
@@ -59,6 +54,14 @@ bind_java_type! {
         },
         fn font_scale {
             name = "font_scale",
+            sig = () -> jfloat,
+        },
+        fn horizontal_scroll_factor {
+            name = "horizontal_scroll_factor",
+            sig = () -> jfloat,
+        },
+        fn vertical_scroll_factor {
+            name = "vertical_scroll_factor",
             sig = () -> jfloat,
         },
         fn get_clipboard {
@@ -645,6 +648,14 @@ impl JavaHelper {
 
     pub fn font_scale(&self) -> Result<f32, jni::errors::Error> {
         self.with_jni_env(|env, helper| helper.font_scale(env))
+    }
+
+    /// Returns the horizontal and vertical distance that one notch of a mouse wheel scrolls,
+    /// in physical pixels.
+    pub fn scroll_factors(&self) -> Result<(f32, f32), jni::errors::Error> {
+        self.with_jni_env(|env, helper| {
+            Ok((helper.horizontal_scroll_factor(env)?, helper.vertical_scroll_factor(env)?))
+        })
     }
 
     /// Sets the motion preference of `ctx` to reduced when Android doesn't run animators,

@@ -1,12 +1,12 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 // cSpell:ignore Eisu Endcall Hankaku Headsethook Henkan luma Muhenkan Numpad Pictsymbols Sysrq teriary Thumbl Thumbr Zenkaku
 
 use super::*;
 use crate::javahelper::{JavaHelper, print_jni_error};
 use android_activity::input::{
-    ButtonState, InputEvent, KeyAction, KeyMapChar, Keycode, MotionAction, MotionEvent,
+    Axis, ButtonState, InputEvent, KeyAction, KeyMapChar, Keycode, MotionAction, MotionEvent,
 };
 use android_activity::{InputStatus, MainEvent, PollEvent};
 use i_slint_core::SharedString;
@@ -38,6 +38,7 @@ pub struct AndroidWindowAdapter {
     requested_graphics_api: RefCell<Option<i_slint_core::graphics::RequestedGraphicsAPI>>,
     pub(crate) event_queue: EventQueue,
     pub(crate) pending_redraw: Cell<bool>,
+    stopped: Cell<bool>,
     pub(super) java_helper: JavaHelper,
     pub(crate) fullscreen: Cell<bool>,
     light_system_bars: Cell<Option<bool>>,
@@ -235,6 +236,9 @@ impl AndroidWindowAdapter {
     }
 
     pub fn new(app: AndroidApp) -> Rc<Self> {
+        // GameActivity only reports the axes that are enabled, which by default are X and Y.
+        app.enable_motion_axis(Axis::Vscroll);
+        app.enable_motion_axis(Axis::Hscroll);
         let java_helper = JavaHelper::new(&app).unwrap_or_else(|e| print_jni_error(&app, e));
         Rc::<Self>::new_cyclic(|w| Self {
             app,
@@ -243,6 +247,7 @@ impl AndroidWindowAdapter {
             requested_graphics_api: RefCell::new(None),
             event_queue: Default::default(),
             pending_redraw: Default::default(),
+            stopped: Default::default(),
             java_helper,
             fullscreen: Cell::new(false),
             light_system_bars: Cell::new(None),
@@ -299,6 +304,12 @@ impl AndroidWindowAdapter {
                         .show_or_hide_soft_input(false)
                         .unwrap_or_else(|e| print_jni_error(&self.app, e));
                 }
+            }
+            PollEvent::Main(MainEvent::Stop) => self.stopped.set(true),
+            PollEvent::Main(MainEvent::Start) => {
+                self.stopped.set(false);
+                // The draws that were skipped while stopped.
+                self.request_redraw();
             }
             PollEvent::Main(MainEvent::LowMemory) => self.renderer.free_gpu_resources(),
             PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
@@ -587,7 +598,27 @@ impl AndroidWindowAdapter {
                             }
                             InputStatus::Handled
                         }
-                        MotionAction::Scroll => todo!(),
+                        MotionAction::Scroll => {
+                            let scroll_factors = self
+                                .java_helper
+                                .scroll_factors()
+                                .unwrap_or_else(|e| print_jni_error(&self.app, e));
+                            let (delta_x, delta_y) =
+                                scroll_delta_for_event(motion_event, scroll_factors, scale);
+                            if delta_x == 0. && delta_y == 0. {
+                                InputStatus::Unhandled
+                            } else {
+                                result = self
+                                    .window
+                                    .dispatch_event_with_result(WindowEvent::PointerScrolled {
+                                        position: position_for_event(motion_event, offset, scale),
+                                        delta_x,
+                                        delta_y,
+                                    })
+                                    .map(|_| ());
+                                InputStatus::Handled
+                            }
+                        }
                         MotionAction::HoverEnter | MotionAction::HoverExit => {
                             InputStatus::Unhandled
                         }
@@ -661,6 +692,11 @@ impl AndroidWindowAdapter {
     }
 
     pub fn do_render(&self) -> Result<(), PlatformError> {
+        // Android 9 takes the window of a stopped activity away without sending `TerminateWindow`,
+        // and drawing on it fails.
+        if self.stopped.get() {
+            return Ok(());
+        }
         if let Some(win) = self.app.native_window() {
             let o = self.offset.get();
             let _ = self.renderer.render_transformed(
@@ -769,6 +805,23 @@ fn pointer_logical_position(
     scale_factor: f32,
 ) -> LogicalPosition {
     PhysicalPosition::new(x as i32 - offset.x, y as i32 - offset.y).to_logical(scale_factor)
+}
+
+/// Convert the scroll axes of a mouse wheel event to the content displacement in logical pixels.
+/// `scroll_factors` are the horizontal and vertical distance per wheel notch, in physical pixels.
+fn scroll_delta_for_event(
+    motion_event: &MotionEvent,
+    (factor_x, factor_y): (f32, f32),
+    scale: f32,
+) -> (f32, f32) {
+    // Android reports a wheel that turns up or tilts right as positive.
+    // Its views then move their content down or to the left.
+    motion_event.pointers().next().map_or((0., 0.), |p| {
+        (
+            -p.axis_value(Axis::Hscroll) * factor_x / scale,
+            p.axis_value(Axis::Vscroll) * factor_y / scale,
+        )
+    })
 }
 
 fn position_for_event(

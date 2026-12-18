@@ -1,5 +1,5 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
-// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
 //! The state of a Slint project as it is being edited, shared between the
 //! language server and the visual editor.
@@ -116,7 +116,7 @@ fn merge_project_library_paths(
 struct ProjectFileState {
     contents: Option<Vec<u8>>,
     version: SourceFileVersion,
-    parsed: Result<ProjectFile, lsp_types::Diagnostic>,
+    parsed: Result<ProjectFile, Vec<lsp_types::Diagnostic>>,
 }
 
 impl ProjectFileState {
@@ -134,7 +134,9 @@ impl ProjectFileState {
         });
         let parsed = ProjectFile::load_with_file_loader_diagnostic(path.clone(), Some(&loader))
             .await
-            .map_err(|error| i_slint_live_preview::protocol::to_lsp_diagnostic(&error, format));
+            .map_err(|error| {
+                i_slint_live_preview::protocol::to_lsp_diagnostics(&error, format).collect()
+            });
         Self { contents: Some(contents), version, parsed }
     }
 
@@ -147,7 +149,9 @@ impl ProjectFileState {
         Self {
             contents: None,
             version: None,
-            parsed: Err(i_slint_live_preview::protocol::to_lsp_diagnostic(&error, format)),
+            parsed: Err(
+                i_slint_live_preview::protocol::to_lsp_diagnostics(&error, format).collect()
+            ),
         }
     }
 
@@ -163,6 +167,8 @@ impl ProjectFileState {
 /// needs to follow along.
 pub struct EditorSession {
     pub document_cache: crate::DocumentCache,
+    /// Let each preview follow the last export if its component disappears on reload.
+    pub fallback_to_last_exported: bool,
     pub preview_config: PreviewConfig,
     /// File currently open in the editor
     pub open_urls: HashSet<lsp_types::Url>,
@@ -282,6 +288,7 @@ impl EditorSession {
             previews: Default::default(),
             preview_destinations,
             pending_recompile: Default::default(),
+            fallback_to_last_exported: false,
             compiler_config_defaults,
             startup_config_overrides: Default::default(),
             workspace_config_overrides: Default::default(),
@@ -456,10 +463,10 @@ impl EditorSession {
         for path in &self.project_file_paths {
             let Some(url) = path.to_url() else { continue };
             let mut diagnostics = Vec::new();
-            if let Some(error) =
+            if let Some(errors) =
                 self.active_projects.get(path).and_then(|state| state.parsed.as_ref().err())
             {
-                diagnostics.push(error.clone());
+                diagnostics.extend_from_slice(errors);
             }
             if let Some(project) =
                 self.active_projects.get(path).and_then(|state| state.parsed.as_ref().ok())
@@ -509,8 +516,8 @@ impl EditorSession {
                 if let Some(warning) = project.edition().behavior_change_warning("edition") {
                     let mut edition_diagnostics = BuildDiagnostics::default();
                     edition_diagnostics.push_warning_with_span(warning, project.edition_location());
-                    diagnostics.extend(edition_diagnostics.iter().map(|d| {
-                        i_slint_live_preview::protocol::to_lsp_diagnostic(
+                    diagnostics.extend(edition_diagnostics.iter().flat_map(|d| {
+                        i_slint_live_preview::protocol::to_lsp_diagnostics(
                             d,
                             self.document_cache.format,
                         )
@@ -756,10 +763,12 @@ impl EditorSession {
         path: SourcePath,
         state: ProjectFileState,
     ) -> crate::Result<VersionedDiagnostics> {
-        if let Err(error) = &state.parsed {
+        if let Err(errors) = &state.parsed
+            && let Some(error) = errors.first()
+        {
             tracing::warn!("Failed to parse project file {path}: {}", error.message);
         }
-        let diagnostic = state.parsed.as_ref().err().cloned();
+        let diagnostics = state.parsed.as_ref().err().cloned();
         let version = state.version;
         let url = path.to_url();
         let settings_changed = self.store_project_file(path, Some(state));
@@ -768,8 +777,8 @@ impl EditorSession {
         }
         if !settings_changed {
             return Ok(url
-                .zip(diagnostic)
-                .map(|(url, diagnostic)| vec![(url, version, vec![diagnostic])])
+                .zip(diagnostics)
+                .map(|(url, diagnostics)| vec![(url, version, diagnostics)])
                 .unwrap_or_default());
         }
         let diagnostics = self.reapply_effective_configuration().await?;
@@ -976,6 +985,21 @@ impl EditorSession {
     }
 
     #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
+    pub fn select_component_in_current_file(
+        &mut self,
+        preview_index: usize,
+        component: &PreviewComponent,
+    ) -> bool {
+        let Some(preview) = self.preview_mut(preview_index) else { return false };
+        if preview.to_show.as_ref().is_none_or(|current| current.url != component.url) {
+            return false;
+        }
+        preview.to_show = Some(component.clone());
+        preview.to_preview.send(&LspToPreviewMessage::ShowPreview(component.clone()));
+        true
+    }
+
+    #[cfg(any(feature = "preview-builtin", feature = "preview-external"))]
     pub fn show_preview(
         &mut self,
         preview_index: usize,
@@ -1035,10 +1059,6 @@ impl EditorSession {
 
         let dependencies = match action {
             FileAction::ProcessContent(content) => {
-                self.send_to_previews(&LspToPreviewMessage::SetContents {
-                    url: VersionedUrl::new(url.clone(), version),
-                    contents: content.clone().into(),
-                });
                 // Fonts imported before this edit were pushed to the remote viewer
                 // already; seed the sent set with them so only fonts added by this
                 // edit are transferred.
@@ -1049,7 +1069,31 @@ impl EditorSession {
                     .map(|doc| doc.custom_fonts.iter().map(|(p, _)| p.clone()).collect())
                     .unwrap_or_default();
                 let dependencies: HashSet<Url> = self.document_cache.invalidate_url(&url);
-                let _ = self.document_cache.load_url(&url, version, content, &mut diag).await;
+                let _ =
+                    self.document_cache.load_url(&url, version, content.clone(), &mut diag).await;
+                // SetContents schedules a reload, so choose the target before sending the source.
+                #[cfg(any(feature = "preview-external", feature = "preview-engine"))]
+                if self.fallback_to_last_exported
+                    && !diag.has_errors()
+                    && self.document_cache.component(&url, None).is_some()
+                {
+                    for preview in &mut self.previews {
+                        if let Some(target) = &mut preview.to_show
+                            && target.url == url
+                            && let Some(name) = target.component.as_deref()
+                            && self.document_cache.component(&url, Some(name)).is_none()
+                        {
+                            target.component = None;
+                            preview
+                                .to_preview
+                                .send(&LspToPreviewMessage::ShowPreview(target.clone()));
+                        }
+                    }
+                }
+                self.send_to_previews(&LspToPreviewMessage::SetContents {
+                    url: VersionedUrl::new(url.clone(), version),
+                    contents: content.into(),
+                });
                 #[cfg(all(not(target_arch = "wasm32"), feature = "preview-remote"))]
                 for preview in &self.previews {
                     let mut fonts_sent_to_preview = fonts_sent.clone();
@@ -1330,7 +1374,7 @@ pub fn convert_diagnostics(
         lsp_diags
             .entry(uri)
             .or_default()
-            .push(i_slint_live_preview::protocol::to_lsp_diagnostic(&d, format));
+            .extend(i_slint_live_preview::protocol::to_lsp_diagnostics(&d, format));
     }
 
     lsp_diags
@@ -1357,6 +1401,7 @@ pub fn collect_diagnostics(
 mod preview_tests {
     use super::*;
     use i_slint_compiler::{ExperimentalFeature, ExperimentalFeatures, poll_ready};
+    use std::assert_matches;
 
     #[test]
     fn initial_preview_configuration_sends_no_implicit_overrides() {
@@ -1904,8 +1949,9 @@ mod preview_tests {
         std::fs::write(&path, r#"{"edition":"1.20"}"#).unwrap();
         for (preview_index, messages) in messages.iter().enumerate() {
             session.send_files_to_preview(preview_index, std::slice::from_ref(&url));
-            assert!(
-                matches!(messages.borrow().as_slice(), [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url)
+            assert_matches!(
+                messages.borrow().as_slice(),
+                [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url,
             );
         }
         poll_ready(session.maybe_update_active_project(&url)).unwrap();
@@ -1923,8 +1969,9 @@ mod preview_tests {
             assert!(messages.borrow().iter().any(|message| matches!(message, LspToPreviewMessage::ForgetFile { url: sent } if sent == &url)));
             messages.borrow_mut().clear();
             session.send_files_to_preview(preview_index, std::slice::from_ref(&url));
-            assert!(
-                matches!(messages.borrow().as_slice(), [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url)
+            assert_matches!(
+                messages.borrow().as_slice(),
+                [LspToPreviewMessage::ForgetFile { url: sent }] if sent == &url,
             );
         }
         poll_ready(session.trigger_file_watcher(url.clone(), FileChangeKind::Created)).unwrap();
@@ -1932,6 +1979,31 @@ mod preview_tests {
         poll_ready(session.trigger_file_watcher(url, FileChangeKind::Deleted)).unwrap();
         assert!(!session.active_projects.contains_key(&SourcePath::new(&path)));
         assert!(session.active_project_file_paths().next().is_none());
+    }
+
+    #[test]
+    fn only_previews_whose_component_disappeared_fall_back_before_reloading() {
+        let (mut session, messages) = session_with_recording_previews();
+        session.fallback_to_last_exported = true;
+        let url = crate::test::main_test_file_name().to_url().unwrap();
+        for (index, name) in ["First", "Second"].into_iter().enumerate() {
+            let target = PreviewComponent { url: url.clone(), component: Some(name.into()) };
+            session.show_preview(index, target, None);
+            messages[index].borrow_mut().clear();
+        }
+
+        poll_ready(session.load_document_impl(
+            "export component First {} export component Renamed {}".into(),
+            url.clone(),
+            None,
+        ));
+
+        assert_matches!(messages[0].borrow().as_slice(), [LspToPreviewMessage::SetContents { .. }]);
+        let fallback = PreviewComponent { url, component: None };
+        assert_matches!(messages[1].borrow().as_slice(),
+            [LspToPreviewMessage::ShowPreview(target), LspToPreviewMessage::SetContents { .. }]
+                if target == &fallback);
+        assert_eq!(session.preview(1).unwrap().component(), Some(&fallback));
     }
 
     #[test]
@@ -2027,13 +2099,14 @@ mod preview_tests {
             .unwrap();
 
         let result = poll_ready(callback(SourcePath::File(versioned_path.clone())));
-        assert!(matches!(result, Some(Ok((Some(7), contents))) if contents == expected_contents));
-        assert!(matches!(messages.borrow().as_slice(),
+        assert_matches!(result, Some(Ok((Some(7), contents))) if contents == expected_contents);
+        assert_matches!(
+            messages.borrow().as_slice(),
             [LspToPreviewMessage::SetContents { url, contents }]
                 if url.url() == &Url::from_file_path(&versioned_path).unwrap()
                     && url.version() == &Some(7)
-                    && contents == expected_contents.as_bytes()
-        ));
+                    && contents == expected_contents.as_bytes(),
+        );
 
         messages.borrow_mut().clear();
         assert!(poll_ready(callback(SourcePath::File(fallback_path))).is_none());
@@ -2184,8 +2257,9 @@ mod preview_tests {
 
         session.send_state_to_preview(0);
         let replay = messages[0].borrow();
-        assert!(
-            matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: Some(sent) }) if sent == &root)
+        assert_matches!(
+            replay.first(),
+            Some(LspToPreviewMessage::OpenProject { root: Some(sent) }) if sent == &root,
         );
         let manifest_index = replay.iter().position(|message| {
             matches!(message, LspToPreviewMessage::SetContents { url, contents }
@@ -2211,16 +2285,16 @@ mod preview_tests {
             PreviewComponent { url: component.url.clone(), component: Some("Other".into()) };
         messages[0].borrow_mut().clear();
         session.show_preview(0, next_component.clone(), Some(SourcePath::from_url(&root)));
-        assert!(matches!(
+        assert_matches!(
             messages[0].borrow().as_slice(),
-            [LspToPreviewMessage::ShowPreview(sent)] if sent == &next_component
-        ));
+            [LspToPreviewMessage::ShowPreview(sent)] if sent == &next_component,
+        );
 
         session.show_preview(0, next_component.clone(), None);
         messages[0].borrow_mut().clear();
         session.send_state_to_preview(0);
         let replay = messages[0].borrow();
-        assert!(matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: None })));
+        assert_matches!(replay.first(), Some(LspToPreviewMessage::OpenProject { root: None }));
         assert!(replay.iter().any(|message| {
             matches!(message, LspToPreviewMessage::SetContents { url, .. }
                 if url.url() == &root_manifest_url)
