@@ -58,13 +58,13 @@ component Clock {
     property <angle> rotation: 0.25turn;
     property <bool> value_on_dial: root.current_value >= 0 && root.current_value < (root.total == 12 ? 24 : root.total);
     property <angle> value_angle: root.value_to_angle(root.total == 12 ? mod(root.current_value, 12) : root.current_value);
-    property <length> value_ring: root.total == 24 && (root.current_value == 0 || root.current_value > 12) ? root.radius_inner : root.radius_outer;
+    property <length> value_ring: root.ring_for_value(root.current_value);
     // The hand follows the finger once it leaves the touch slop, so a jittery tap stays a tap.
     // (Android follows from the first move and only looks at the release for the tap.)
     property <bool> gliding: touch.pressed && root.dragged;
     property <bool> dragged;
     property <bool> armed;
-    property <angle> hand_angle: root.gliding ? atan2((touch.mouse_y - root.radius) / 1px, (touch.mouse_x - root.radius) / 1px) : root.value_angle;
+    property <angle> hand_angle: root.gliding ? root.pointer_turn(touch.mouse_x, touch.mouse_y) * 1turn - root.rotation : root.value_angle;
     property <length> hand_ring: root.gliding ? (root.on_inner_ring(touch.mouse_x, touch.mouse_y) ? root.radius_inner : root.radius_outer) : root.value_ring;
     property <int> hand_index: root.index_at(mod((root.hand_angle + root.rotation) / 1turn, 1), root.hand_ring < (root.radius_outer + root.radius_inner) / 2);
     // Like Android, the number under the hand is drawn selected; the value is what's checked.
@@ -172,13 +172,6 @@ component Clock {
             }
         }
 
-        changed pressed => {
-            if !self.pressed {
-                root.dragged = false;
-                root.armed = false;
-            }
-        }
-
         moved => {
             if !self.pressed || !root.armed {
                 return;
@@ -206,27 +199,17 @@ component Clock {
         clamp(value / root.total * 1turn, 0, 0.99999turn) - root.rotation
     }
 
-    pure function get_index_x(value: int) -> length {
-        if root.two_columns && value >= root.half_total {
-            return root.center + (root.radius_inner / 1px * cos(root.value_to_angle(value))) * 1px;
-        }
+    // In 24-hour mode, 0 and 13 to 23 are on the inner ring, like Android's clock.
+    pure function ring_for_value(value: int) -> length {
+        root.total == 24 && (value == 0 || value > 12) ? root.radius_inner : root.radius_outer
+    }
 
-        root.center + (root.radius_outer / 1px * cos(root.value_to_angle(value))) * 1px
+    pure function get_index_x(value: int) -> length {
+        root.center + root.ring_for_value(value) * cos(root.value_to_angle(value))
     }
 
     pure function get_index_y(value: int) -> length {
-        // this is only for 24 mode
-        if root.total == 24 && value == 0 {
-            return root.center + (root.radius_inner / 1px * sin(root.value_to_angle(value))) * 1px;
-        }
-        if root.total == 24 && value == 12 {
-            return root.center + (root.radius_outer / 1px * sin(root.value_to_angle(value))) * 1px;
-        }
-        if root.two_columns && value >= root.half_total {
-            return root.center + (root.radius_inner / 1px * sin(root.value_to_angle(value))) * 1px;
-        }
-
-        root.center + (root.radius_outer / 1px * sin(root.value_to_angle(value))) * 1px
+        root.center + root.ring_for_value(value) * sin(root.value_to_angle(value))
     }
 
     pure function distance(x: length, y: length, cx: length, cy: length) -> length {
@@ -251,8 +234,12 @@ component Clock {
         mod(round(turn * 12), 12) + (inner ? 12 : 0)
     }
 
+    pure function pointer_turn(x: length, y: length) -> float {
+        mod(atan2((x - root.radius) / 1px, (root.radius - y) / 1px) / 1turn, 1)
+    }
+
     pure function value_at(x: length, y: length, tap: bool) -> int {
-        let turn = mod(atan2((x - root.radius) / 1px, (root.radius - y) / 1px) / 1turn, 1);
+        let turn = root.pointer_turn(x, y);
         if root.total == 60 {
             return tap ? root.index_at(turn, false) * 5 : mod(round(turn * 60), 60);
         }
