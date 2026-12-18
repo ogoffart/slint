@@ -6,11 +6,11 @@
 use crate::{
     SharedString,
     item_tree::{ItemTreeVTable, ParentItemTraversalMode},
-    items::{Flickable, ItemRc, TextInput},
+    items::{Flickable, ItemRc, ItemVTable, TextInput},
 };
 use alloc::vec::Vec;
 use bitflags::bitflags;
-use vtable::VRcMapped;
+use vtable::{HasStaticVTable, VRcMapped};
 
 #[cfg(feature = "accessibility-text")]
 pub mod accesskit_tree;
@@ -187,46 +187,41 @@ pub fn find_exposed_text_input(
 ///
 /// A `Flickable` that is not `interactive` can't be scrolled this way.
 ///
-/// This is the first `Flickable` below `item`, and only when `item` is the accessible item
-/// nearest to it: that is how a `ListView`, which has a role of its own, becomes scrollable,
+/// This is the first `Flickable` below the accessible `item`, not counting those in accessible
+/// children: that is how a `ListView`, which has a role of its own, becomes scrollable,
 /// without the items inside it, or an accessible item further up, claiming the same content.
 pub fn find_exposed_flickable(
     item: &ItemRc,
 ) -> Option<(ItemRc, VRcMapped<ItemTreeVTable, Flickable>)> {
-    fn find(item: &ItemRc) -> Option<(ItemRc, VRcMapped<ItemTreeVTable, Flickable>)> {
-        if let Some(flickable) = item.clone().downcast::<Flickable>() {
-            return Some((item.clone(), flickable));
-        }
-        let mut child = item.first_child();
-        while let Some(candidate) = child {
-            child = candidate.next_sibling();
-            // An accessible child exposes what is inside of it itself
-            if candidate.is_accessible() {
-                continue;
-            }
-            if let Some(found) = find(&candidate) {
-                return Some(found);
-            }
-        }
-        None
+    if !item.is_accessible() {
+        return None;
     }
-    let found = find(item)?;
-    (found.1.as_pin_ref().interactive() && nearest_accessible_item(found.0.clone()) == *item)
-        .then_some(found)
+    find_descendant::<Flickable>(item, true).filter(|(_, f)| f.as_pin_ref().interactive())
 }
 
 /// Same as [`find_text_input`], but also returns the `TextInput`'s `ItemRc`.
 pub fn find_text_input_with_rc(
     item: &ItemRc,
 ) -> Option<(ItemRc, VRcMapped<ItemTreeVTable, TextInput>)> {
-    if let Some(input) = item.clone().downcast::<TextInput>() {
-        return Some((item.clone(), input));
-    }
+    find_descendant::<TextInput>(item, false)
+}
 
+/// The first `T` in `item` or its descendants, depth first.
+/// With `skip_accessible`, the search doesn't enter accessible children.
+fn find_descendant<T: HasStaticVTable<ItemVTable>>(
+    item: &ItemRc,
+    skip_accessible: bool,
+) -> Option<(ItemRc, VRcMapped<ItemTreeVTable, T>)> {
+    if let Some(found) = item.downcast::<T>() {
+        return Some((item.clone(), found));
+    }
     let mut child = item.first_child();
     while let Some(candidate) = child {
         child = candidate.next_sibling();
-        if let Some(found) = find_text_input_with_rc(&candidate) {
+        if skip_accessible && candidate.is_accessible() {
+            continue;
+        }
+        if let Some(found) = find_descendant(&candidate, skip_accessible) {
             return Some(found);
         }
     }
