@@ -493,7 +493,7 @@ pub(crate) struct SharedBackendData {
         HashMap<winit::data_transfer::DataTransferId, i_slint_core::data_transfer::DataTransfer>,
     >,
     /// The XDG activation token of a click on a tray icon and when it came, for the next window.
-    #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
+    #[cfg(startup_notify)]
     xdg_activation_token: RefCell<Option<(std::time::Instant, String)>>,
     /// Desktop settings read from the XDG portal (cursor blink, appearance query).
     #[cfg(xdg_desktop_settings)]
@@ -509,7 +509,7 @@ pub(crate) struct SharedBackendData {
 impl SharedBackendData {
     /// Takes the token of the last click on a tray icon, unless it came too long ago: a window
     /// that shows for the click is created right after it, and one created later must not take it.
-    #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
+    #[cfg(startup_notify)]
     pub(crate) fn take_xdg_activation_token(&self) -> Option<String> {
         const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(1);
         let kept = self.xdg_activation_token.borrow_mut().take();
@@ -616,7 +616,7 @@ impl SharedBackendData {
             is_wayland,
             pending_drag: None.into(),
             incoming_transfers: Default::default(),
-            #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
+            #[cfg(startup_notify)]
             xdg_activation_token: Default::default(),
             #[cfg(xdg_desktop_settings)]
             desktop_settings: xdg_desktop_settings::DesktopSettings::new(),
@@ -1192,7 +1192,7 @@ impl i_slint_core::platform::Platform for Backend {
         self.shared_data.desktop_settings.cursor_flash_cycle()
     }
 
-    #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
+    #[cfg(startup_notify)]
     fn set_xdg_activation_token(&self, token: String, _: i_slint_core::InternalToken) {
         *self.shared_data.xdg_activation_token.borrow_mut() =
             Some((std::time::Instant::now(), token));

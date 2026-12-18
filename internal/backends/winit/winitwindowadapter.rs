@@ -708,11 +708,7 @@ impl WinitWindowAdapter {
             WinitWindowOrNone::None(attributes) => attributes.borrow().clone(),
         };
 
-        #[cfg(all(
-            unix,
-            not(any(target_vendor = "apple", target_os = "android")),
-            any(feature = "wayland", feature = "x11")
-        ))]
+        #[cfg(startup_notify)]
         {
             use winit::platform::startup_notify::{
                 EventLoopExtStartupNotify, reset_activation_token_env,
