@@ -41,8 +41,7 @@ use super::{PhysicalLength, PhysicalPoint, PhysicalRect, PhysicalSize};
 /// on the versions we build against only the cost remains.
 const UNCLIPPED: kurbo::Rect = kurbo::Rect::new(0., 0., 1e9, 1e9);
 
-/// Whether `font` has color glyphs, in layers (COLR) or as bitmaps (CBDT, sbix). The answer is
-/// kept per font, so its tables are read once and not for every glyph run drawn.
+/// Whether `font` has color glyphs, in layers (COLR) or as bitmaps (CBDT, sbix).
 fn has_color_glyphs(font: &parley::FontData) -> bool {
     use skrifa::raw::TableProvider as _;
     thread_local! {
@@ -851,20 +850,16 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
         let glyphs: Vec<_> =
             glyphs_it.map(|g| anyrender::Glyph { id: g.id, x: g.x, y: g.y }).collect();
         // Color glyphs (emoji) keep their own colors: vello applies the brush, alpha included,
-        // only to COLR layers that use the text color (0xFFFF). So a translucent solid color is
-        // drawn opaque, inside a layer that carries its alpha.
+        // only to COLR layers that use the text color (0xFFFF).
         let mut peniko_brush = brush.peniko_brush;
-        let mut layer_alpha = None;
-        if let peniko::Brush::Solid(color) = peniko_brush
-            && color.components[3] < 1.0
-            && has_color_glyphs(font)
-        {
-            layer_alpha = Some(color.components[3]);
-            peniko_brush = peniko::Brush::Solid(color.with_alpha(1.0));
-        }
-        if let Some(alpha) = layer_alpha {
-            self.push_unclipped_layer(peniko::BlendMode::default(), alpha);
-        }
+        let in_layer = match peniko_brush {
+            peniko::Brush::Solid(color) if color.components[3] < 1.0 && has_color_glyphs(font) => {
+                self.push_unclipped_layer(peniko::BlendMode::default(), color.components[3]);
+                peniko_brush = peniko::Brush::Solid(color.with_alpha(1.0));
+                true
+            }
+            _ => false,
+        };
         self.scene.draw_glyphs(
             font,
             font_size.get(),
@@ -879,7 +874,7 @@ impl<'a, S: PaintScene> GlyphRenderer for AnyrenderItemRenderer<'a, S> {
             glyphs.into_iter(),
             anyrender::AntiAliasing::Enabled,
         );
-        if layer_alpha.is_some() {
+        if in_layer {
             self.scene.pop_layer();
         }
     }
