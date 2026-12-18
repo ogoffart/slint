@@ -984,10 +984,10 @@ impl Opacity {
 /// Per-primitive opacity darkens that overlap, so the item needs a group layer.
 fn item_paints_overlapping_primitives(item_ref: Pin<ItemRef<'_>>) -> bool {
     if let Some(rect) = ItemRef::downcast_pin::<BasicBorderRectangle>(item_ref) {
-        return border_overlaps_fill(rect.border_width(), rect.background(), rect.border_color());
+        return border_overlaps_fill(rect);
     }
     if let Some(rect) = ItemRef::downcast_pin::<BorderRectangle>(item_ref) {
-        return border_overlaps_fill(rect.border_width(), rect.background(), rect.border_color());
+        return border_overlaps_fill(rect);
     }
     if let Some(text) = ItemRef::downcast_pin::<ComplexText>(item_ref) {
         return !text.color().is_transparent() && !text.stroke().is_transparent();
@@ -1001,8 +1001,10 @@ fn item_paints_overlapping_primitives(item_ref: Pin<ItemRef<'_>>) -> bool {
     false
 }
 
-fn border_overlaps_fill(width: LogicalLength, background: Brush, border_color: Brush) -> bool {
-    width.get() > 0 as Coord && !background.is_transparent() && !border_color.is_transparent()
+fn border_overlaps_fill(rect: Pin<&dyn RenderBorderRectangle>) -> bool {
+    rect.border_width().get() > 0 as Coord
+        && !rect.background().is_transparent()
+        && !rect.border_color().is_transparent()
 }
 
 impl ItemConsts for Opacity {
