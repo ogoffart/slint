@@ -2155,20 +2155,13 @@ impl Expression {
         node: syntax_nodes::MemberAccess,
         ctx: &mut LookupCtx,
     ) -> Expression {
-        if let Some(indexed) = node.Expression().IndexExpression() {
+        if let Some(indexed) = node.Expression().IndexExpression()
+            && let Some(field) = node.child_token(SyntaxKind::Identifier)
+        {
             let (collection, index) = indexed.Expression();
             let metadata = collection.QualifiedName().and_then(|name| {
-                let identifiers = name
-                    .children_with_tokens()
-                    .filter_map(|token| token.into_token())
-                    .filter(|token| token.kind() == SyntaxKind::Identifier)
-                    .collect::<Vec<_>>();
-                if identifiers.len() != 1 {
-                    return None;
-                }
-                match crate::lookup::global_lookup()
-                    .lookup(ctx, &identifiers[0].text().replace('_', "-").into())?
-                {
+                let [name] = &*QualifiedTypeName::from_node(name).members else { return None };
+                match crate::lookup::global_lookup().lookup(ctx, name)? {
                     LookupResult::Expression {
                         expression: Expression::ElementReference(element),
                         ..
@@ -2177,12 +2170,7 @@ impl Expression {
                 }
             });
             if let Some(metadata) = metadata {
-                let name: SmolStr = node
-                    .child_token(SyntaxKind::Identifier)
-                    .unwrap()
-                    .text()
-                    .replace('_', "-")
-                    .into();
+                let name = crate::parser::normalize_identifier(field.text());
                 let owner = metadata.borrow().enclosing_component.upgrade().unwrap();
                 let slot = owner
                     .declared_slots
