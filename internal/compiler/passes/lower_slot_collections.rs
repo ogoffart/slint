@@ -53,6 +53,13 @@ struct Projection {
     source_projection: Option<usize>,
 }
 
+impl Projection {
+    /// The name of the projection slot that the template fills.
+    fn slot_name(&self) -> SmolStr {
+        self.template.borrow().slot_expansion.as_ref().unwrap().projection_slot.clone().unwrap()
+    }
+}
+
 #[derive(Clone)]
 struct IndexedMember {
     name: SmolStr,
@@ -277,6 +284,7 @@ pub(super) fn lower_slot_collections(
                 .filter(|child| targets_slot(child, &contract.slot))
                 .cloned()
                 .collect();
+            let mut entry_count = None;
             for child in &children {
                 if child.borrow().slot_expansion.is_none() {
                     continue;
@@ -290,7 +298,10 @@ pub(super) fn lower_slot_collections(
                 }) else {
                     continue;
                 };
-                if children.len() + inherited_entries(contract, group).len() != 1 {
+                let entry_count = *entry_count.get_or_insert_with(|| {
+                    children.len() + inherited_entries(contract, group).len()
+                });
+                if entry_count != 1 {
                     diag.push_error(
                         "A collection expansion must be the only child in its target collection"
                             .into(),
@@ -407,17 +418,7 @@ pub(super) fn lower_slot_collections(
             set_length(&group, contract.length.name(), length);
             if children.is_empty() {
                 for projection in &contract.projections {
-                    group.borrow_mut().empty_slot_assignments.push(
-                        projection
-                            .template
-                            .borrow()
-                            .slot_expansion
-                            .as_ref()
-                            .unwrap()
-                            .projection_slot
-                            .clone()
-                            .unwrap(),
-                    );
+                    group.borrow_mut().empty_slot_assignments.push(projection.slot_name());
                 }
             }
             let mut projected_children = vec![Vec::new(); contract.projections.len()];
@@ -463,15 +464,7 @@ pub(super) fn lower_slot_collections(
                     projected_children[projection_index].push(view.clone());
                     if Rc::ptr_eq(&group, &contract.owner.root_element) {
                         if let Some(target) = &projection.template.borrow().slot_target {
-                            let name = projection
-                                .template
-                                .borrow()
-                                .slot_expansion
-                                .as_ref()
-                                .unwrap()
-                                .projection_slot
-                                .clone()
-                                .unwrap();
+                            let name = projection.slot_name();
                             let point = contract.owner.child_insertion_points.borrow()
                                 [name.as_str()]
                             .clone();
@@ -595,10 +588,9 @@ fn prepare_forwarding(
     ));
     connect(target, &forwarding.group, &template, index, symbols, forwarded, diag);
 
-    let mut length_binding = BindingExpression::from(Expression::Invalid);
-    length_binding
-        .two_way_bindings
-        .push(NamedReference::new(&forwarding.group, target.length.name().clone()).into());
+    let length_binding = BindingExpression::new_two_way(
+        NamedReference::new(&forwarding.group, target.length.name().clone()).into(),
+    );
     owner
         .root_element
         .borrow_mut()
@@ -668,14 +660,10 @@ fn forward_projections(
             expansion.slot_name = slot.name.clone();
             expansion.projection_slot = Some(source_name.clone());
         }
-        let mut declaration = slot.clone();
-        declaration.name = source_name.clone();
-        declaration.is_collection = false;
-        declaration.is_default = false;
-        declaration.interface = None;
-        declaration.component_type = None;
-        declaration.defaults.clear();
-        owner.declared_slots.borrow_mut().push(declaration);
+        owner
+            .declared_slots
+            .borrow_mut()
+            .push(DeclaredSlot::untyped(source_name.clone(), slot.name_node.clone()));
         owner.child_insertion_points.borrow_mut().insert(
             source_name.to_string(),
             ChildrenInsertionPoint {
@@ -1128,17 +1116,7 @@ fn prepare_contract(
             expression_node: expansion.node.Expression(),
         });
         for projection in &target.projections {
-            composition.group.borrow_mut().empty_slot_assignments.push(
-                projection
-                    .template
-                    .borrow()
-                    .slot_expansion
-                    .as_ref()
-                    .unwrap()
-                    .projection_slot
-                    .clone()
-                    .unwrap(),
-            );
+            composition.group.borrow_mut().empty_slot_assignments.push(projection.slot_name());
         }
         let input_projection = contracts[source]
             .projections

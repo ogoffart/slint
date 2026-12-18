@@ -276,12 +276,10 @@ pub(super) fn create_forwarding(
         ElementType::Component(c) => lookup_slot(c, target),
         _ => None,
     };
-    if source_slot.is_some_and(|s| s.is_collection)
-        || target_slot.as_ref().is_some_and(|s| s.is_collection)
-    {
-        if source_slot.is_some_and(|s| s.is_collection)
-            && target_slot.as_ref().is_some_and(|s| s.is_collection)
-        {
+    let source_is_collection = source_slot.is_some_and(|s| s.is_collection);
+    let target_is_collection = target_slot.as_ref().is_some_and(|s| s.is_collection);
+    if source_is_collection || target_is_collection {
+        if source_is_collection && target_is_collection {
             return true;
         }
         diag.push_error(

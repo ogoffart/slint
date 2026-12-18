@@ -558,6 +558,20 @@ pub struct DeclaredSlot {
 }
 
 impl DeclaredSlot {
+    /// An untyped single slot without default content.
+    pub fn untyped(name: SmolStr, name_node: syntax_nodes::DeclaredIdentifier) -> Self {
+        Self {
+            is_collection: false,
+            is_default: false,
+            interface: None,
+            component_type: None,
+            name,
+            name_node,
+            defaults: Vec::new(),
+            has_rejected_placeholder: false,
+        }
+    }
+
     pub fn constraint_type(&self) -> Option<ElementType> {
         self.interface.clone().map(ElementType::Component).or_else(|| self.component_type.clone())
     }
