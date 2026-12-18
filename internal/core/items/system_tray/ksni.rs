@@ -304,15 +304,15 @@ async fn dispatch_loop(
     self_weak: crate::item_tree::ItemWeak,
     context: crate::SlintContextWeak,
 ) {
-    while let Ok(event) = rx.recv().await {
+    while let Ok(mut event) = rx.recv().await {
         let Some(item_rc) = self_weak.upgrade() else { continue };
         let Some(tray) = item_rc.downcast::<super::SystemTrayIcon>() else { continue };
         let tray = tray.as_pin_ref();
 
         // On Wayland a window comes to the front only with the token of the click that shows it.
-        let (Event::Activate(token) | Event::Menu(_, token)) = &event;
-        if let (Some(token), Some(context)) = (token, context.upgrade()) {
-            context.platform().set_xdg_activation_token(token.clone(), crate::InternalToken);
+        let (Event::Activate(token) | Event::Menu(_, token)) = &mut event;
+        if let (Some(token), Some(context)) = (token.take(), context.upgrade()) {
+            context.platform().set_xdg_activation_token(token, crate::InternalToken);
         }
 
         match event {
