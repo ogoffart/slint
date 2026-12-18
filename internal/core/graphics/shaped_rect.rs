@@ -327,16 +327,8 @@ fn fit_radius<U>(
         corner(radius.bottom_right, shapes.bottom_right()),
         corner(radius.bottom_left, shapes.bottom_left()),
     );
-    let adjacent = [
-        (width, r.top_left + r.top_right),
-        (width, r.bottom_left + r.bottom_right),
-        (height, r.top_left + r.bottom_left),
-        (height, r.top_right + r.bottom_right),
-    ]
-    .into_iter()
-    .filter(|&(_, sum)| sum > 0.)
-    .fold(1f32, |scale, (side, sum)| scale.min(side / sum));
-    r * adjacent.min(opposite_corner_scale(rect, corners_in_path_order(r, shapes)))
+    let r = r.fit_to(euclid::size2(width, height));
+    r * opposite_corner_scale(rect, corners_in_path_order(r, shapes)).min(1.)
 }
 
 /// The CSS normalized inner corner hull of `shape`: a convex polygon in the corner frame, in
