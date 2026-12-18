@@ -2131,9 +2131,7 @@ impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
         };
         self.buffer.draw_path(&args, region)
     }
-}
 
-impl<B: target_pixel_buffer::TargetPixelBuffer> BufferRasterizer<'_, B> {
     fn rasterize(&mut self, command: &RasterCommand, rounded_clips: &[RoundedClip]) {
         use RasterCommand::*;
         match command {
@@ -4171,19 +4169,30 @@ fn render_region(
     let pixel_count = screen_size.width as usize * screen_size.height as usize;
     let mut data = alloc::vec![PremultipliedRgbaColor::default(); pixel_count];
     let mut buffer = TargetPixelSlice { data: &mut data, pixel_stride: screen_size.width as usize };
+    rasterize_region(&mut buffer, region, scale_factor, draw);
+    data
+}
+
+/// Renders `draw` into `buffer`, limited to the dirty `region`.
+#[cfg(test)]
+fn rasterize_region(
+    buffer: &mut impl target_pixel_buffer::TargetPixelBuffer,
+    region: &[PhysicalRect],
+    scale_factor: ScaleFactor,
+    draw: impl FnOnce(&mut dyn RasterCommandSink),
+) {
     let mut rectangles = [euclid::Box2D::default(); PHYSICAL_REGION_MAX_SIZE];
     for (r, dst) in region.iter().zip(rectangles.iter_mut()) {
         *dst = r.to_box2d();
     }
     let mut raster_commands = BufferRasterizer {
-        buffer: &mut buffer,
+        buffer,
         dirty_range_cache: Vec::new(),
         dirty_region: PhysicalRegion { rectangles, count: region.len() },
         scale_factor,
         clips: Vec::new(),
     };
     draw(&mut raster_commands);
-    data
 }
 
 /// Asserts that `draw` renders the same pixels within `clip` and the dirty `region`
@@ -4367,16 +4376,7 @@ fn draw_path_hook() {
             accept,
             drawn: Vec::new(),
         };
-        let mut rectangles = [euclid::Box2D::default(); PHYSICAL_REGION_MAX_SIZE];
-        rectangles[0] = screen.to_box2d();
-        let mut rasterizer = BufferRasterizer {
-            buffer: &mut buffer,
-            dirty_range_cache: Vec::new(),
-            dirty_region: PhysicalRegion { rectangles, count: 1 },
-            scale_factor: ScaleFactor::new(1.),
-            clips: Vec::new(),
-        };
-        draw(&mut rasterizer, screen);
+        rasterize_region(&mut buffer, &[screen], ScaleFactor::new(1.), |sink| draw(sink, screen));
         let drawn = buffer.drawn;
         (drawn, data.iter().any(|p| p.alpha > 0))
     }
