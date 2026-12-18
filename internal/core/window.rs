@@ -1454,6 +1454,19 @@ impl WindowInner {
         position.map(crate::lengths::logical_point_from_api)
     }
 
+    /// Dispatches the drag that started in this window again where it was last seen.
+    /// Returns `false` if no such drag is in flight.
+    fn redispatch_in_window_drag(&self) -> bool {
+        let Some(position) = self.in_window_drag_position() else { return false };
+        self.process_mouse_input(MouseEvent::Moved {
+            position,
+            touch_finger_id: 0,
+            event_time: None,
+            history: Default::default(),
+        });
+        true
+    }
+
     /// Whether a drag hovers over this window.
     pub(crate) fn has_drag(&self) -> bool {
         self.in_window_drag_position().is_some() || self.native_drag_hover.borrow().is_some()
@@ -1463,13 +1476,7 @@ impl WindowInner {
     /// so that the items under a still pointer see what scrolled under it.
     /// A backend learns the action for its drag with its next drag event.
     pub(crate) fn dispatch_drag_again(&self) {
-        if let Some(position) = self.in_window_drag_position() {
-            self.process_mouse_input(MouseEvent::Moved {
-                position,
-                touch_finger_id: 0,
-                event_time: None,
-                history: Default::default(),
-            });
+        if self.redispatch_in_window_drag() {
             return;
         }
         let hover = self.native_drag_hover.borrow().clone();
@@ -1604,14 +1611,7 @@ impl WindowInner {
             // the new modifier state flows into `event.proposed-action` and the target's
             // `can-drop` re-runs — letting the user change copy/move/link with Ctrl/Shift
             // without having to move the mouse first.
-            if let Some(position) = self.in_window_drag_position() {
-                self.process_mouse_input(MouseEvent::Moved {
-                    position,
-                    touch_finger_id: 0,
-                    event_time: None,
-                    history: Default::default(),
-                });
-            }
+            self.redispatch_in_window_drag();
         }
 
         internal_key_event.key_event.modifiers =
