@@ -123,11 +123,11 @@ component FluentTabBarBase inherits TabBarBase {
                 return accept;
             }
             if (event.text == Key.LeftArrow) {
-                root.focused-tab = root.clamp-tab(root.focused-tab - 1);
+                root.focus-previous-tab();
                 return accept;
             }
             if (event.text == Key.RightArrow) {
-                root.focused-tab = root.clamp-tab(root.focused-tab + 1);
+                root.focus-next-tab();
                 return accept;
             }
             return reject;

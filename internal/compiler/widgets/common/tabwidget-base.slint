@@ -37,6 +37,14 @@ export component TabBarBase inherits TouchArea {
         return root.clamp-tab(root.current + 1);
     }
 
+    protected function focus-previous-tab() {
+        root.focused-tab = root.clamp-tab(root.focused-tab - 1);
+    }
+
+    protected function focus-next-tab() {
+        root.focused-tab = root.clamp-tab(root.focused-tab + 1);
+    }
+
     private property <length> scroll-delta: 2px;
 
     // Allows scrolling through the tabs

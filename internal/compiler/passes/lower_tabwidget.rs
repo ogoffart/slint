@@ -247,39 +247,25 @@ fn process_tabwidget(
             op: '=',
             source_location: None,
         };
-        let old = child.borrow_mut().set_binding(SmolStr::new_static("visible"), condition.into());
-        if let Some(old) = old {
-            diag.push_error(
-                "The property 'visible' cannot be set for Tabs inside a TabWidget".to_owned(),
-                &old,
-            );
-        }
         let role = crate::typeregister::BUILTIN
             .enums
             .AccessibleRole
             .clone()
             .try_value_from_string("tab-panel")
             .unwrap();
-        let old = child.borrow_mut().set_binding(
-            SmolStr::new_static("accessible-role"),
-            Expression::EnumerationValue(role).into(),
-        );
-        if let Some(old) = old {
-            diag.push_error(
-                "The property 'accessible-role' cannot be set for Tabs inside a TabWidget"
-                    .to_owned(),
-                &old,
-            );
-        }
-        let title_ref =
-            Expression::PropertyReference(NamedReference::new(&child, "title".into())).into();
-        let old = child.borrow_mut().set_binding("accessible-label".into(), title_ref);
-        if let Some(old) = old {
-            diag.push_error(
-                "The property 'accessible-label' cannot be set for Tabs inside a TabWidget"
-                    .to_owned(),
-                &old,
-            );
+        let title_ref = Expression::PropertyReference(NamedReference::new(&child, "title".into()));
+        for (prop, value) in [
+            ("visible", condition),
+            ("accessible-role", Expression::EnumerationValue(role)),
+            ("accessible-label", title_ref),
+        ] {
+            let old = child.borrow_mut().set_binding(prop.into(), value.into());
+            if let Some(old) = old {
+                diag.push_error(
+                    format!("The property '{prop}' cannot be set for Tabs inside a TabWidget"),
+                    &old,
+                );
+            }
         }
 
         let tab = Element::make_rc(Element {
@@ -458,17 +444,19 @@ fn retarget_repeater_references(root: &ElementRc, from: &ElementRc, to: &Element
     let to = Rc::downgrade(to);
     recurse_elem(root, &(), &mut |elem, _| {
         visit_element_expressions(elem, |expr, _, _| {
-            expr.visit_recursive_mut(&mut |expr| match expr {
-                Expression::RepeaterModelReference { element }
-                | Expression::RepeaterIndexReference { element }
-                    if Weak::ptr_eq(element, &from) =>
-                {
-                    *element = to.clone();
-                }
-                _ => {}
-            })
+            expr.visit_recursive_mut(&mut |expr| retarget_repeater_reference(expr, &from, &to))
         })
     });
+}
+
+/// Points `expr` to `to` if it refers to the model data or index of `from`.
+fn retarget_repeater_reference(expr: &mut Expression, from: &ElementWeak, to: &ElementWeak) {
+    if let Expression::RepeaterModelReference { element }
+    | Expression::RepeaterIndexReference { element } = expr
+        && Weak::ptr_eq(element, from)
+    {
+        *element = to.clone();
+    }
 }
 
 /// The title binding of the tab bar entry `tab` of the Tab `panel` in an `if` or `for`.
@@ -505,26 +493,23 @@ fn repeated_tab_title(
     let to = Rc::downgrade(tab);
     let mut unreachable = None;
     let mut expression = binding.expression;
-    expression.visit_recursive_mut(&mut |expr| match expr {
-        Expression::RepeaterModelReference { element }
-        | Expression::RepeaterIndexReference { element }
-            if Weak::ptr_eq(element, &from) =>
-        {
-            *element = to.clone();
+    expression.visit_recursive_mut(&mut |expr| {
+        retarget_repeater_reference(expr, &from, &to);
+        match expr {
+            Expression::PropertyReference(nr)
+            | Expression::FunctionCall {
+                function: Callable::Callback(nr) | Callable::Function(nr),
+                ..
+            } if is_inside(&nr.element()) => {
+                unreachable.get_or_insert_with(|| describe(nr));
+            }
+            Expression::ElementReference(elem)
+                if elem.upgrade().is_some_and(|elem| is_inside(&elem)) =>
+            {
+                unreachable.get_or_insert_with(|| "an element".to_owned());
+            }
+            _ => {}
         }
-        Expression::PropertyReference(nr)
-        | Expression::FunctionCall {
-            function: Callable::Callback(nr) | Callable::Function(nr),
-            ..
-        } if is_inside(&nr.element()) => {
-            unreachable.get_or_insert_with(|| describe(nr));
-        }
-        Expression::ElementReference(elem)
-            if elem.upgrade().is_some_and(|elem| is_inside(&elem)) =>
-        {
-            unreachable.get_or_insert_with(|| "an element".to_owned());
-        }
-        _ => {}
     });
     let mut two_way_bindings = binding.two_way_bindings;
     for two_way in &mut two_way_bindings {
