@@ -640,7 +640,7 @@ impl OcclusionWalk<'_> {
 
         if let Some(geometry) = &cached_geom.clip {
             let screen_clip_rect =
-                state.transform_to_screen.outer_transformed_rect(&geometry.cast()).cast();
+                screen_rect(geometry, state.transform_to_screen).unwrap_or_default();
             child_state.clipped =
                 child_state.clipped.intersection(&screen_clip_rect).unwrap_or_default();
 
@@ -679,8 +679,7 @@ impl OcclusionWalk<'_> {
             &state.clipped,
         );
 
-        // Computed whether or not `visible_rect` is `Some`, and always written back below: a
-        // fully-clipped item (`visible_rect` is `None`) must not keep last frame's flag.
+        // A fully-clipped item must not keep last frame's flag.
         let occluded =
             visible_rect.is_some_and(|visible_rect| self.accumulator.contains_rect(visible_rect));
 
@@ -860,10 +859,10 @@ struct SubtreeScreenBounds {
 
 #[cfg_attr(not(feature = "occlusion-culling"), allow(unused_variables))]
 impl SubtreeScreenBounds {
-    /// Fold in `rect`, transformed and clipped to screen space like `DirtyRegionWalk::mark_dirty`.
-    fn add(&mut self, rect: &LogicalRect, transform: ItemTransform, clip_rect: &LogicalRect) {
+    /// Fold in an item's own rect, transformed and clipped to screen space.
+    fn add(&mut self, screen_rect: LogicalRect) {
         #[cfg(feature = "occlusion-culling")]
-        self.union(transformed_and_clipped(rect, transform, clip_rect));
+        self.union((!screen_rect.is_empty()).then_some(screen_rect));
     }
 
     /// Fold in the bounds accumulated for one subtree.
@@ -1030,7 +1029,7 @@ impl DirtyRegionWalk<'_> {
                 );
 
                 self.dirty_region.add_rect(new_screen_rect_or_empty);
-                bounds.add(new_geom.bounding_rect(), state.transform_to_screen, &state.clipped);
+                bounds.add(new_screen_rect_or_empty);
 
                 (!new_state.clipped.is_empty()).then_some(new_state)
             }
@@ -1084,7 +1083,7 @@ impl DirtyRegionWalk<'_> {
                 &state.clipped,
             );
             self.dirty_region.add_rect(new_screen_rect_or_empty);
-            bounds.add(new_geom.bounding_rect(), state.transform_to_screen, &state.clipped);
+            bounds.add(new_screen_rect_or_empty);
 
             new_state.adjust_transforms_for_child(&new_geom.transform(), &old_transform);
             *cached_geom = new_geom;
@@ -1092,7 +1091,7 @@ impl DirtyRegionWalk<'_> {
         }
 
         new_state.adjust_transforms_for_child(&cached_geom.transform(), &cached_geom.transform());
-        bounds.add(cached_geom.bounding_rect(), state.transform_to_screen, &state.clipped);
+        bounds.add(new_screen_rect_or_empty);
 
         let moved = state.must_refresh_children
             || sibling_index_changed
