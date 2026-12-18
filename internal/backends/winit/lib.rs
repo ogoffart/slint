@@ -555,6 +555,8 @@ impl SharedBackendData {
 
         #[cfg(target_os = "macos")]
         Self::disable_macos_automatic_shortcut_localization();
+        #[cfg(target_os = "macos")]
+        crate::macos::install_application_delegate_methods();
 
         core::cfg_select! {
             all(unix, not(target_vendor = "apple"), feature = "wayland") => {
