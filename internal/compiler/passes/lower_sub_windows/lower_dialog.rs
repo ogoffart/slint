@@ -110,7 +110,6 @@ pub fn lower_dialog_layout(
             true
         } else if is_standard_button(&layout_child.borrow()) {
             // layout_child is a StandardButton
-            // Filled while `kind`'s binding is borrowed; applied after that borrow ends.
             let mut invoke_declared_clicked: Option<(SmolStr, Vec<Type>)> = None;
             match layout_child.borrow().binding("kind") {
                 None => diag.push_error(
@@ -160,10 +159,7 @@ pub fn lower_dialog_layout(
                                 })
                             {
                                 let callback_name = format_smolstr!("{}-clicked", kind);
-                                // A callback the Dialog already declares stays a real callback.
-                                // An alias of the button would recurse through
-                                // `clicked => { root.ok-clicked(); }` (#5693).
-                                // The button calls it when that button has no clicked handler.
+                                // Not an alias: `clicked => { root.ok-clicked(); }` would recurse (#5693).
                                 let declared = dialog_element
                                     .borrow()
                                     .property_declarations

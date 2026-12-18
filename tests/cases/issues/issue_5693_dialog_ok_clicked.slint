@@ -1,9 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
 
-// A Dialog that declares `ok-clicked` must run that callback when its OK
-// StandardButton is clicked (#5693). Aliasing the callback to the button
-// recurses through `clicked => { root.ok-clicked(); }`.
+// The OK StandardButton of a Dialog runs a declared `ok-clicked` callback,
+// keeps a `clicked` handler that calls it, and is aliased by an undeclared one.
 
 import { StandardButton } from "std-widgets.slint";
 
@@ -61,5 +60,33 @@ alias.on_ok_clicked(move || hits_cb.set(hits_cb.get() + 1));
 let alias_btn = slint_testing::ElementHandle::find_by_element_id(&alias, "AliasDialog::ok-btn").next().unwrap();
 alias_btn.mock_single_click(slint::platform::PointerEventButton::Left);
 assert_eq!(hits.get(), 1, "ok-clicked alias was not invoked by the button");
+```
+
+```cpp
+auto click = [](const auto &handle, const slint::testing::ElementHandle &button) {
+    auto position = button.absolute_position();
+    auto size = button.size();
+    slint_testing::send_mouse_click(&*handle, position.x + size.width / 2, position.y + size.height / 2);
+};
+
+auto declared_handle = DeclaredDialog::create();
+const DeclaredDialog &declared = *declared_handle;
+auto declared_btn = slint::testing::ElementHandle::find_by_element_id(declared_handle, "DeclaredDialog::ok-btn")[0];
+click(declared_handle, declared_btn);
+assert_eq(declared.get_clicks(), 1);
+
+auto workaround_handle = WorkaroundDialog::create();
+const WorkaroundDialog &workaround = *workaround_handle;
+auto workaround_btn = slint::testing::ElementHandle::find_by_element_id(workaround_handle, "WorkaroundDialog::ok-btn")[0];
+click(workaround_handle, workaround_btn);
+assert_eq(workaround.get_clicks(), 1);
+
+auto alias_handle = AliasDialog::create();
+const AliasDialog &alias = *alias_handle;
+int hits = 0;
+alias.on_ok_clicked([&] { hits++; });
+auto alias_btn = slint::testing::ElementHandle::find_by_element_id(alias_handle, "AliasDialog::ok-btn")[0];
+click(alias_handle, alias_btn);
+assert_eq(hits, 1);
 ```
 */
