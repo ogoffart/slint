@@ -20,8 +20,6 @@
 
 // cspell:ignore occluders postorder overclaim
 
-#[cfg(feature = "occlusion-culling")]
-use crate::Brush;
 use crate::Coord;
 use crate::item_rendering::{
     ItemRenderer, ItemRendererFeatures, RenderBorderRectangle, RenderImage, RenderRectangle,
@@ -150,22 +148,24 @@ impl CachedItemBoundingBoxAndTransform {
         }
     }
 
-    /// The item's rank among its z-ordered siblings when it was last visited.
-    fn sibling_index(&self) -> u16 {
+    fn sibling_index(&mut self) -> &mut u16 {
         match self {
             CachedItemBoundingBoxAndTransform::RegularItem { sibling_index, .. }
             | CachedItemBoundingBoxAndTransform::ItemWithTransform { sibling_index, .. }
-            | CachedItemBoundingBoxAndTransform::ClipItem { sibling_index, .. } => *sibling_index,
+            | CachedItemBoundingBoxAndTransform::ClipItem { sibling_index, .. } => sibling_index,
         }
     }
 
-    fn set_sibling_index(&mut self, index: u16) {
-        match self {
-            CachedItemBoundingBoxAndTransform::RegularItem { sibling_index, .. }
-            | CachedItemBoundingBoxAndTransform::ItemWithTransform { sibling_index, .. }
-            | CachedItemBoundingBoxAndTransform::ClipItem { sibling_index, .. } => {
-                *sibling_index = index
-            }
+    #[cfg(feature = "occlusion-culling")]
+    fn occlusion_geometry(&self) -> OcclusionGeometry {
+        OcclusionGeometry {
+            bounding_rect: *self.bounding_rect(),
+            transform: self.transform(),
+            has_transform: matches!(self, Self::ItemWithTransform { .. }),
+            clip: match self {
+                Self::ClipItem { geometry, .. } => Some(*geometry),
+                _ => None,
+            },
         }
     }
 
@@ -538,26 +538,33 @@ struct ComputeOcclusionState {
 /// Whether `item` is guaranteed to opaquely and fully cover its own geometry rect.
 #[cfg(feature = "occlusion-culling")]
 fn is_opaque_covering_rectangle(item: Pin<ItemRef>) -> bool {
-    fn border_is_opaque_or_absent(border_width: LogicalLength, border_color: Brush) -> bool {
-        border_width <= LogicalLength::zero() || border_color.is_opaque()
+    fn covers(rect: Pin<&dyn RenderBorderRectangle>) -> bool {
+        rect.background().is_opaque()
+            && rect.border_radius().is_zero()
+            && (rect.border_width() <= LogicalLength::zero() || rect.border_color().is_opaque())
     }
 
     if let Some(rect) = ItemRef::downcast_pin::<Rectangle>(item) {
         rect.background().is_opaque()
     } else if let Some(rect) = ItemRef::downcast_pin::<BasicBorderRectangle>(item) {
-        rect.background().is_opaque()
-            && rect.border_radius() <= LogicalLength::zero()
-            && border_is_opaque_or_absent(rect.border_width(), rect.border_color())
+        covers(rect)
     } else if let Some(rect) = ItemRef::downcast_pin::<BorderRectangle>(item) {
-        rect.background().is_opaque()
-            && rect.border_top_left_radius() <= LogicalLength::zero()
-            && rect.border_top_right_radius() <= LogicalLength::zero()
-            && rect.border_bottom_left_radius() <= LogicalLength::zero()
-            && rect.border_bottom_right_radius() <= LogicalLength::zero()
-            && border_is_opaque_or_absent(rect.border_width(), rect.border_color())
+        covers(rect)
     } else {
         false
     }
+}
+
+/// What [`OcclusionWalk`] reads from an item's [`CachedItemBoundingBoxAndTransform`].
+#[cfg(feature = "occlusion-culling")]
+#[derive(Clone, Copy)]
+struct OcclusionGeometry {
+    bounding_rect: LogicalRect,
+    transform: ItemTransform,
+    /// Whether the item is a `CachedItemBoundingBoxAndTransform::ItemWithTransform`.
+    has_transform: bool,
+    /// The geometry of a `CachedItemBoundingBoxAndTransform::ClipItem`.
+    clip: Option<LogicalRect>,
 }
 
 /// What one [`PartialRenderer::compute_occlusion`] pass carries across the recursion.
@@ -590,7 +597,7 @@ impl OcclusionWalk<'_> {
             let (cached_geom, subtree_bounds) = {
                 let mut cache = self.cache.borrow_mut();
                 match rendering_data.get_entry(&mut cache) {
-                    Some(entry) => (entry.data.clone(), entry.subtree_screen_bounds),
+                    Some(entry) => (entry.data.occlusion_geometry(), entry.subtree_screen_bounds),
                     // Not in the cache yet (e.g. just created this frame) -- nothing sound to say.
                     None => return VisitChildrenResult::CONTINUE,
                 }
@@ -602,9 +609,9 @@ impl OcclusionWalk<'_> {
                 _ => return VisitChildrenResult::CONTINUE,
             }
 
-            let child_state = self.child_state(item, &cached_geom, state);
+            let child_state = self.child_state(item, cached_geom, state);
             self.visit_children(child_component, child_index as isize, child_state);
-            self.mark_occlusion(rendering_data, item, &cached_geom, state);
+            self.mark_occlusion(rendering_data, item, cached_geom, state);
 
             VisitChildrenResult::CONTINUE
         };
@@ -621,18 +628,17 @@ impl OcclusionWalk<'_> {
     fn child_state(
         &self,
         item: Pin<ItemRef>,
-        cached_geom: &CachedItemBoundingBoxAndTransform,
+        cached_geom: OcclusionGeometry,
         state: ComputeOcclusionState,
     ) -> ComputeOcclusionState {
         let mut child_state = state;
-        child_state.transform_to_screen = cached_geom.transform().then(&state.transform_to_screen);
-        child_state.may_contribute &=
-            !matches!(cached_geom, CachedItemBoundingBoxAndTransform::ItemWithTransform { .. });
+        child_state.transform_to_screen = cached_geom.transform.then(&state.transform_to_screen);
+        child_state.may_contribute &= !cached_geom.has_transform;
         if let Some(opacity) = ItemRef::downcast_pin::<Opacity>(item) {
             child_state.may_contribute &= opacity.opacity() >= 1.0;
         }
 
-        if let CachedItemBoundingBoxAndTransform::ClipItem { geometry, .. } = &cached_geom {
+        if let Some(geometry) = &cached_geom.clip {
             let screen_clip_rect =
                 state.transform_to_screen.outer_transformed_rect(&geometry.cast()).cast();
             child_state.clipped =
@@ -664,11 +670,11 @@ impl OcclusionWalk<'_> {
         &mut self,
         rendering_data: &CachedRenderingData,
         item: Pin<ItemRef>,
-        cached_geom: &CachedItemBoundingBoxAndTransform,
+        cached_geom: OcclusionGeometry,
         state: ComputeOcclusionState,
     ) {
         let visible_rect = transformed_and_clipped(
-            cached_geom.bounding_rect(),
+            &cached_geom.bounding_rect,
             state.transform_to_screen,
             &state.clipped,
         );
@@ -1036,7 +1042,7 @@ impl DirtyRegionWalk<'_> {
         &mut self,
         item: Pin<ItemRef>,
         entry: &mut PartialRenderingCachedData,
-        new_geom: CachedItemBoundingBoxAndTransform,
+        mut new_geom: CachedItemBoundingBoxAndTransform,
         state: ComputeDirtyRegionState,
         mut new_state: ComputeDirtyRegionState,
         bounds: &mut SubtreeScreenBounds,
@@ -1050,10 +1056,10 @@ impl DirtyRegionWalk<'_> {
         // keeps its rank and the other only rises.
         // A saturated rank (more than `u16::MAX` siblings) always repaints.
         let comparison_sibling_index = self.sibling_ranks.next_cached(state.depth);
-        let sibling_index = new_geom.sibling_index();
+        let sibling_index = *new_geom.sibling_index();
+        let old_sibling_index = core::mem::replace(cached_geom.sibling_index(), sibling_index);
         let sibling_index_changed =
-            sibling_index == u16::MAX || comparison_sibling_index != cached_geom.sibling_index();
-        cached_geom.set_sibling_index(sibling_index);
+            sibling_index == u16::MAX || comparison_sibling_index != old_sibling_index;
         new_state.must_refresh_children |= sibling_index_changed;
 
         let geometry_changed = !cached_geom.same_geometry(&new_geom);
