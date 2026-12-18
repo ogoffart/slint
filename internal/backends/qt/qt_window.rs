@@ -2290,8 +2290,7 @@ impl QtItemRenderer<'_> {
         };
         let Some(mut shaped) = layout.shaped else { return };
         if !with_border {
-            let outline = shaped.border.map_or(shaped.background, |[outer, _]| outer);
-            shaped = ShapedBorderRect { background: outline, border: None };
+            shaped = ShapedBorderRect { background: shaped.outline(), border: None };
         }
         let (background_path, border_path) = paths(shaped);
         let fill = |path: QPainterPath, brush: Brush| {

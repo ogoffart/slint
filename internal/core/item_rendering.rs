@@ -526,11 +526,15 @@ pub struct ShapedBorderRect {
 }
 
 impl ShapedBorderRect {
+    /// The outer edge of what this paints: the border's outer edge, or the background.
+    pub fn outline(&self) -> ShapedRect<PhysicalPx> {
+        self.border.map_or(self.background, |[outer, _]| outer)
+    }
+
     /// Grows the background and the border by `spread` on each side, as a box shadow
     /// spreads what its source paints, filling under the border.
     pub fn spread(&mut self, spread: f32) {
-        let outline = self.border.map_or(self.background, |[outer, _]| outer);
-        self.background = outline.grown(spread);
+        self.background = self.outline().grown(spread);
         if let Some([outer, inner]) = &mut self.border {
             *outer = outer.grown(spread);
             *inner = inner.grown(-spread);
