@@ -107,12 +107,7 @@ pub(super) fn draw_texture_line(
             && matches!(format, TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied);
         let stride = pixel_stride as usize * bpp;
         let (y0, y1, fy) = if smooth {
-            bilinear_axis(
-                (row + half_y) % Fixed::from_integer(source_size.height),
-                source_size.height,
-                stride,
-                tiled,
-            )
+            bilinear_axis(row + half_y, source_size.height, stride, tiled)
         } else {
             Default::default()
         };
@@ -186,12 +181,7 @@ pub(super) fn draw_texture_line(
         let col = off_x + dx * y;
         let col_fract = col.fract();
         let (x0, x1, fx) = if smooth {
-            bilinear_axis(
-                (col + half_x) % Fixed::from_integer(source_size.width),
-                source_size.width,
-                bpp,
-                tiled,
-            )
+            bilinear_axis(col + half_x, source_size.width, bpp, tiled)
         } else {
             Default::default()
         };
