@@ -2951,9 +2951,9 @@ impl WindowInner {
         self.pinned_fields.as_ref().project_ref().text_input_type.get()
     }
 
-    /// Sets the global property `TextInputInterface.text-input-type`
-    pub fn set_text_input_type(&self, value: InputType) {
-        self.pinned_fields.text_input_type.set(value)
+    /// Binds the global property `TextInputInterface.text-input-type`
+    pub(crate) fn set_text_input_type_binding(&self, binding: impl Fn() -> InputType + 'static) {
+        self.pinned_fields.text_input_type.set_binding(binding)
     }
 
     /// Reads the global property `TextInputInterface.text-input-method-hints`
@@ -2961,9 +2961,12 @@ impl WindowInner {
         self.pinned_fields.as_ref().project_ref().text_input_method_hints.get()
     }
 
-    /// Sets the global property `TextInputInterface.text-input-method-hints`
-    pub fn set_text_input_method_hints(&self, value: InputMethodHints) {
-        self.pinned_fields.text_input_method_hints.set(value)
+    /// Binds the global property `TextInputInterface.text-input-method-hints`
+    pub(crate) fn set_text_input_method_hints_binding(
+        &self,
+        binding: impl Fn() -> InputMethodHints + 'static,
+    ) {
+        self.pinned_fields.text_input_method_hints.set_binding(binding)
     }
 
     /// Returns true if the window is visible
@@ -3448,7 +3451,6 @@ pub mod ffi {
                 core::mem::size_of::<WindowAdapterRcOpaque>()
             );
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
-            // We can't use user POD as a return type in a C ABI, so we pass it as a parameter here
             *out = WindowInner::from_pub(window_adapter.window()).text_input_method_hints()
         }
     }

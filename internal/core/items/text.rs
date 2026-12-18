@@ -1600,8 +1600,22 @@ impl Item for TextInput {
                 self.show_cursor(window_adapter);
                 let window_inner = WindowInner::from_pub(window_adapter.window());
                 window_inner.set_text_input_focused(true);
-                window_inner.set_text_input_type(self.input_type.get_internal());
-                window_inner.set_text_input_method_hints(self.input_method_hints.get_internal());
+                fn follow<T: Default>(
+                    item: crate::item_tree::ItemWeak,
+                    get: fn(Pin<&TextInput>) -> T,
+                ) -> impl Fn() -> T {
+                    move || {
+                        item.upgrade()
+                            .and_then(|item| Some(get(item.downcast::<TextInput>()?.as_pin_ref())))
+                            .unwrap_or_default()
+                    }
+                }
+                window_inner
+                    .set_text_input_type_binding(follow(self_rc.downgrade(), |t| t.input_type()));
+                window_inner
+                    .set_text_input_method_hints_binding(follow(self_rc.downgrade(), |t| {
+                        t.input_method_hints()
+                    }));
                 // Keep the IME cursor rectangle in sync when the TextInput moves, e.g. in a Flickable
                 window_inner.track_focus_item_position(self_rc, |item, window_adapter| {
                     if let Some(text_input) = item.downcast::<TextInput>() {
