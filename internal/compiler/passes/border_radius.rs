@@ -26,6 +26,10 @@ pub const CORNER_SHAPE_PROPERTIES: [&str; 4] = [
     "corner-bottom-left-shape",
 ];
 
+/// Each uniform property with the per-corner properties it's the default of.
+pub const CORNER_PROPERTY_GROUPS: [(&str, [&str; 4]); 2] =
+    [("border-radius", BORDER_RADIUS_PROPERTIES), ("corner-shape", CORNER_SHAPE_PROPERTIES)];
+
 /// Fills in `per_corner_properties` with a binding to `uniform_property`, so it acts as their default.
 fn fan_out_to_corners(
     elem: &ElementRc,
@@ -65,8 +69,9 @@ pub fn handle_border_radius(root_component: &Rc<Component>, _diag: &mut BuildDia
         root_component,
         &(),
         &mut |elem, _| {
-            fan_out_to_corners(elem, "border-radius", BORDER_RADIUS_PROPERTIES, &read_corners);
-            fan_out_to_corners(elem, "corner-shape", CORNER_SHAPE_PROPERTIES, &read_corners);
+            for (uniform, per_corner) in CORNER_PROPERTY_GROUPS {
+                fan_out_to_corners(elem, uniform, per_corner, &read_corners);
+            }
         },
     )
 }

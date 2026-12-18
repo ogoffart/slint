@@ -128,7 +128,9 @@ fn create_box_shadow_element(
         }
     }
 
-    bind_corners_to_sibling(&mut element, sibling_element);
+    for (uniform, per_corner) in super::border_radius::CORNER_PROPERTY_GROUPS {
+        bind_corners(&mut element, sibling_element, uniform, per_corner);
+    }
 
     Some(element)
 }
@@ -162,22 +164,6 @@ fn bind_corners(
             );
         }
     }
-}
-
-/// Binds the corner radii and shapes of `element` to those of `sibling_element`.
-fn bind_corners_to_sibling(element: &mut Element, sibling_element: &ElementRc) {
-    bind_corners(
-        element,
-        sibling_element,
-        "border-radius",
-        super::border_radius::BORDER_RADIUS_PROPERTIES,
-    );
-    bind_corners(
-        element,
-        sibling_element,
-        "corner-shape",
-        super::border_radius::CORNER_SHAPE_PROPERTIES,
-    );
 }
 
 fn prepend_inner_shadow_child(parent: &ElementRc, inner_elem: Element) {
@@ -246,12 +232,8 @@ fn create_backdrop_blur_element(
         ..Default::default()
     };
     element.set_binding(SmolStr::new_static("blur"), binding);
-    bind_corners(
-        &mut element,
-        sibling_element,
-        "border-radius",
-        super::border_radius::BORDER_RADIUS_PROPERTIES,
-    );
+    let (uniform, per_corner) = super::border_radius::CORNER_PROPERTY_GROUPS[0];
+    bind_corners(&mut element, sibling_element, uniform, per_corner);
     Some(element)
 }
 

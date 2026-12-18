@@ -79,18 +79,9 @@ fn create_clip_element(parent_elem: &ElementRc, clip_type: &ElementType) {
     }
 
     copy_optional_binding(parent_elem, "border-width", &clip);
-    bind_corner_properties(
-        parent_elem,
-        &clip,
-        "border-radius",
-        super::border_radius::BORDER_RADIUS_PROPERTIES,
-    );
-    bind_corner_properties(
-        parent_elem,
-        &clip,
-        "corner-shape",
-        super::border_radius::CORNER_SHAPE_PROPERTIES,
-    );
+    for (uniform, per_corner) in super::border_radius::CORNER_PROPERTY_GROUPS {
+        bind_corner_properties(parent_elem, &clip, uniform, per_corner);
+    }
 
     clip.borrow_mut().set_binding(
         SmolStr::new_static("clip"),
