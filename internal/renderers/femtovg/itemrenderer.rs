@@ -22,8 +22,8 @@ use i_slint_core::items::{
     self, Clip, FillRule, ImageRendering, ImageTiling, ItemRc, Layer, Opacity, RenderingResult,
 };
 use i_slint_core::lengths::{
-    LogicalBorderRadius, LogicalPoint, LogicalPx, LogicalRect, LogicalSize, LogicalVector,
-    PhysicalPx, ScaleFactor, logical_size_from_api,
+    LogicalBorderRadius, LogicalPoint, LogicalRect, LogicalSize, LogicalVector, PhysicalPx,
+    ScaleFactor, logical_size_from_api,
 };
 use i_slint_core::textlayout::sharedparley::{self, GlyphRenderer, fontique, parley};
 use i_slint_core::{Brush, Color, ImageInner, SharedString};
@@ -150,58 +150,9 @@ fn passes_to_wrapped_backdrop_blur(item_rc: &ItemRc) -> bool {
         || items::ItemRef::downcast_pin::<Layer>(item).is_some()
         // A shaped clip renders its children into a layer, see `visit_clip`.
         || items::ItemRef::downcast_pin::<Clip>(item).is_some_and(|clip| {
-            !clip.clip() || !ClipContent::new(clip, item_rc.geometry().size).uses_layer()
+            let radius = clip.logical_border_radius();
+            !clip.clip() || clip.logical_corner_shape().rounded_rect_radius(radius).is_some()
         })
-}
-
-/// The region `visit_clip` clips the children of a `Clip` to, in logical coordinates.
-enum ClipContent {
-    /// A rectangle with rounded corners, or sharp ones when `radius` is zero.
-    Rounded { rect: LogicalRect, radius: LogicalBorderRadius },
-    /// A region whose corners don't all draw as a rounded rectangle, with `rect` as its bounds.
-    Shaped { rect: LogicalRect, shape: ShapedRect<LogicalPx> },
-}
-
-impl ClipContent {
-    fn new(clip: Pin<&Clip>, size: LogicalSize) -> Self {
-        let radius = clip.logical_border_radius();
-        let shape = clip.logical_corner_shape();
-        match shape.rounded_rect_radius(radius) {
-            Some(radius) => {
-                let (rect, radius) = i_slint_core::item_rendering::clip_content_box(
-                    size,
-                    radius,
-                    clip.border_width(),
-                );
-                Self::Rounded { rect, radius }
-            }
-            None => Self::Shaped {
-                rect: i_slint_core::item_rendering::clip_content_box(
-                    size,
-                    radius,
-                    clip.border_width(),
-                )
-                .0,
-                shape: ShapedRect::new(
-                    LogicalRect::from_size(size).cast(),
-                    radius.cast(),
-                    shape,
-                    -clip.border_width().get().max(0.),
-                ),
-            },
-        }
-    }
-
-    fn rect(&self) -> LogicalRect {
-        match self {
-            Self::Rounded { rect, .. } | Self::Shaped { rect, .. } => *rect,
-        }
-    }
-
-    /// Whether the children render into a layer, rather than being clipped with a clip path.
-    fn uses_layer(&self) -> bool {
-        matches!(self, Self::Shaped { .. })
-    }
 }
 
 /// Whether `visit_opacity` draws this blur instead of the layer it sits in,
@@ -913,8 +864,14 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
             return RenderingResult::ContinueRenderingChildren;
         }
 
-        let clip = ClipContent::new(clip_item, size);
-        let clip_rect = clip.rect();
+        let radius = clip_item.logical_border_radius();
+        let corner_shape = clip_item.logical_corner_shape();
+        let rounded_radius = corner_shape.rounded_rect_radius(radius);
+        let (clip_rect, clip_radius) = i_slint_core::item_rendering::clip_content_box(
+            size,
+            rounded_radius.unwrap_or(radius),
+            clip_item.border_width(),
+        );
 
         // If clipping is enabled but the clip element is outside the visible range, then we don't
         // need to bother doing anything, not even rendering the children.
@@ -922,14 +879,17 @@ impl<'a, R: femtovg::Renderer + TextureImporter> ItemRenderer for GLItemRenderer
             return RenderingResult::ContinueRenderingWithoutChildren;
         }
 
-        let shape = match clip {
-            ClipContent::Rounded { rect, radius } => {
-                self.layer_cache.release(item_rc);
-                self.combine_clip(rect, radius);
-                return RenderingResult::ContinueRenderingChildren;
-            }
-            ClipContent::Shaped { shape, .. } => shape,
-        };
+        if rounded_radius.is_some() {
+            self.layer_cache.release(item_rc);
+            self.combine_clip(clip_rect, clip_radius);
+            return RenderingResult::ContinueRenderingChildren;
+        }
+        let shape = ShapedRect::new(
+            LogicalRect::from_size(size).cast(),
+            radius.cast(),
+            corner_shape,
+            -clip_item.border_width().get().max(0.),
+        );
         if let Some((layer_origin, layer_image)) =
             i_slint_core::item_rendering::render_layer(self, item_rc)
             && let Some(layer_image_size) = layer_image.size()
