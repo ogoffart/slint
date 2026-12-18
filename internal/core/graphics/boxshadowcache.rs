@@ -121,18 +121,16 @@ fn opaque_mask_key(options: &BoxShadowOptions) -> Option<BoxShadowOptions> {
 }
 
 fn has_opaque_shadow_mask(brush: &crate::Brush) -> bool {
-    match brush {
-        crate::Brush::SolidColor(color) => color.alpha() == 255,
-        crate::Brush::LinearGradient(gradient) => {
+    brush.is_opaque()
+        && match brush {
+            crate::Brush::SolidColor(_) => true,
             // A stop at negative infinity can resolve to transparent even when both colors are opaque.
-            let mut stops = gradient.stops().peekable();
-            gradient.angle().is_finite()
-                && stops.peek().is_some()
-                && stops
-                    .all(|stop| stop.color.alpha() == 255 && (0.0..=1.0).contains(&stop.position))
+            crate::Brush::LinearGradient(gradient) => {
+                gradient.angle().is_finite()
+                    && gradient.stops().all(|stop| (0.0..=1.0).contains(&stop.position))
+            }
+            _ => false,
         }
-        _ => false,
-    }
 }
 
 #[cfg(test)]
