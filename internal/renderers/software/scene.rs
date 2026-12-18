@@ -424,14 +424,8 @@ impl<'a> Texture<'a> {
         } else {
             len /= self.format.bpp();
         }
-        let stride = self.pixel_stride as usize;
-        let h = len / stride;
-        let w = len % stride;
-        if w == 0 {
-            PhysicalSize::new(stride as _, h as _)
-        } else {
-            PhysicalSize::new(w as _, (h + 1) as _)
-        }
+        let (width, height) = texture_dimensions(len, self.pixel_stride);
+        PhysicalSize::new(width as _, height as _)
     }
 
     pub fn from_target_texture(
@@ -466,10 +460,11 @@ pub(super) fn texture_offset(
     Fixed(((offset.0 as i64 + step.0 as i64 * index as i64).rem_euclid(modulus)) as i32)
 }
 
-pub(super) fn alpha_map_dimensions(map_len: usize, pixel_stride: u16) -> (i32, i32) {
+/// The width and height of a texture of `len` pixels, `pixel_stride` per row.
+pub(super) fn texture_dimensions(len: usize, pixel_stride: u16) -> (i32, i32) {
     let stride = pixel_stride as usize;
-    let width = if map_len.is_multiple_of(stride) { stride } else { map_len % stride } as i32;
-    let height = map_len.div_ceil(stride) as i32;
+    let width = if len.is_multiple_of(stride) { stride } else { len % stride } as i32;
+    let height = len.div_ceil(stride) as i32;
     (width, height)
 }
 

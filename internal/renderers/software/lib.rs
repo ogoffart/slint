@@ -2977,7 +2977,7 @@ impl<'a, T: RasterCommandSink> SoftwareItemRenderer<'a, T> {
                         };
                         let map_len = glyph.alpha_map.as_slice().len() - 1;
                         let (map_width, map_height) =
-                            crate::scene::alpha_map_dimensions(map_len, pixel_stride);
+                            crate::scene::texture_dimensions(map_len, pixel_stride);
                         let fract_x = TextureStep::from_fixed(normalize(
                             (-glyph.x) - Fixed::from_integer(gl_x.get() as _),
                         ));
