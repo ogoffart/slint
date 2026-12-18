@@ -59,6 +59,7 @@ The index of the currently visible tab.
 It counts the tabs in document order, so it doesn't follow a tab when `if` or `for` adds or removes tabs before it.
 When `if` or `for` removes tabs so that the index no longer refers to a tab, the last tab becomes current.
 It becomes `-1` when no tab is left, and `0` again when a tab comes back.
+It stays `0` when there's no tab at the start.
 
 ```slint "current-index: 1;"
 TabWidget {
