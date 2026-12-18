@@ -1556,9 +1556,12 @@ impl Item for TextInput {
                 let replaces_range =
                     event.replacement_range.as_ref().is_some_and(|r| !r.is_empty());
                 let commits = !event.key_event.text.is_empty();
-                let composes = !event.preedit_text.is_empty()
-                    && self.accept_text_input(&event.preedit_text, window_adapter);
-                if !replaces_range && (commits || composes) {
+                if !replaces_range
+                    && self.has_selection()
+                    && (commits
+                        || (!event.preedit_text.is_empty()
+                            && self.accept_text_input(&event.preedit_text, window_adapter)))
+                {
                     self.delete_selection(
                         access,
                         window_adapter,
