@@ -308,11 +308,10 @@ impl AndroidWindowAdapter {
         if !crate::accessibility::TOUCH_EXPLORATION.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
-        // The `MotionEvent.ACTION_HOVER_*` values
         let action = match event.action() {
-            MotionAction::HoverMove => 7,
-            MotionAction::HoverEnter => 9,
-            MotionAction::HoverExit => 10,
+            action @ (MotionAction::HoverMove
+            | MotionAction::HoverEnter
+            | MotionAction::HoverExit) => u32::from(action) as i32,
             _ => return,
         };
         if let Some(pointer) = event.pointers().next() {

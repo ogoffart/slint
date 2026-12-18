@@ -21,7 +21,7 @@ use i_slint_core::platform::WindowAdapter;
 use i_slint_core::timers::Timer;
 use i_slint_core::window::WindowInner;
 use std::rc::{Rc, Weak};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Whether touch exploration is on, which is when hover events are for the accessibility adapter.
 pub(crate) static TOUCH_EXPLORATION: AtomicBool = AtomicBool::new(false);
@@ -256,6 +256,12 @@ impl AccessKitHost for Host {
     fn focus_dirty(&self) {
         run_with_accessibility_later(self.window_adapter_weak.clone(), |a| a.update_focus());
     }
+}
+
+/// An accessibility service was enabled or disabled, or touch exploration was turned on or off.
+pub(crate) fn state_changed(enabled: bool, touch_exploration: bool) {
+    TOUCH_EXPLORATION.store(touch_exploration, Ordering::Relaxed);
+    with_window_adapter(move |adapter| adapter.accessibility_state_changed(enabled));
 }
 
 /// Runs `f` on the event loop thread with the window adapter, if there is one.
