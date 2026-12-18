@@ -401,10 +401,9 @@ fn textures_to_buffer(size: IntSize, data: &[u8], textures: &[StaticTexture]) ->
                 TexturePixelFormat::RgbaPremultiplied => {
                     fill(slice, source, |p: &[u8; 4]| Rgba8Pixel::new(p[0], p[1], p[2], p[3]))
                 }
-                TexturePixelFormat::Rgba => fill(slice, source, |p: &[u8; 4]| {
-                    let pm = |c: u8| (c as u16 * p[3] as u16 / 255) as u8;
-                    Rgba8Pixel::new(pm(p[0]), pm(p[1]), pm(p[2]), p[3])
-                }),
+                TexturePixelFormat::Rgba => {
+                    fill(slice, source, |&p: &[u8; 4]| premultiply(p).into())
+                }
                 TexturePixelFormat::Bgra => {
                     fill(slice, source, |&[b, g, r, a]: &[u8; 4]| premultiply([r, g, b, a]).into())
                 }
