@@ -52,6 +52,8 @@ component Clock {
     property <length> inner_padding: 32px;
     property <length> radius_outer: root.center - root.outer_padding;
     property <length> radius_inner: root.center - root.inner_padding;
+    // Like Android's `adjustLevel`, a touch this far outside the inner ring still counts as inner.
+    property <length> inner_ring_slop: 12px;
     property <int> half_total: root.total / 2;
     property <angle> rotation: 0.25turn;
     property <bool> value_on_dial: root.current_value >= 0 && root.current_value < (root.total == 12 ? 24 : root.total);
@@ -66,7 +68,8 @@ component Clock {
     property <length> hand_ring: root.gliding ? (root.on_inner_ring(touch.mouse_x, touch.mouse_y) ? root.radius_inner : root.radius_outer) : root.value_ring;
     property <int> hand_index: root.index_at(mod((root.hand_angle + root.rotation) / 1turn, 1), root.hand_ring < (root.radius_outer + root.radius_inner) / 2);
     // Like Android, the number under the hand is drawn selected; the value is what's checked.
-    property <int> selected_index: root.value_on_dial && root.distance(root.current_x, root.current_y, root.get_index_x(root.model[root.hand_index]), root.get_index_y(root.model[root.hand_index])) < root.picker_diameter / 2 ? root.hand_index : -1;
+    property <bool> hand_on_label: root.distance(root.current_x, root.current_y, root.get_index_x(root.model[root.hand_index]), root.get_index_y(root.model[root.hand_index])) < root.picker_diameter / 2;
+    property <int> selected_index: root.value_on_dial && root.hand_on_label ? root.hand_index : -1;
     property <length> current_x: root.center + root.hand_ring * cos(root.hand_angle);
     property <length> current_y: root.center + root.hand_ring * sin(root.hand_angle);
 
@@ -241,7 +244,7 @@ component Clock {
     }
 
     pure function on_inner_ring(x: length, y: length) -> bool {
-        root.two_columns && root.distance(x, y, root.radius, root.radius) <= root.radius_inner + 12px
+        root.two_columns && root.distance(x, y, root.radius, root.radius) <= root.radius_inner + root.inner_ring_slop
     }
 
     pure function index_at(turn: float, inner: bool) -> int {
