@@ -31,7 +31,7 @@ const REPEAT_INTERVAL: Duration = Duration::from_millis(16);
 pub(super) struct DragScroll {
     /// Where the drag was last seen, in the Flickable's coordinates.
     position: LogicalPoint,
-    /// Fires first after [`DELAY`], then every [`REPEAT_INTERVAL`].
+    /// Fires first after [`DELAY`], then as [`DragScroll::set_tick_interval`] sets.
     timer: Timer,
     /// Whether [`DELAY`] has passed.
     started: bool,
@@ -40,6 +40,16 @@ pub(super) struct DragScroll {
     /// The scroll on each axis. `running_animation` holds the only strong references.
     x: Weak<RefCell<ConstantVelocity>>,
     y: Weak<RefCell<ConstantVelocity>>,
+}
+
+impl DragScroll {
+    /// Ticks every [`REPEAT_INTERVAL`] while the content scrolls, and every [`DELAY`] otherwise.
+    fn set_tick_interval(&self, scrolls: bool) {
+        let interval = if scrolls { REPEAT_INTERVAL } else { DELAY };
+        if self.timer.interval() != interval {
+            self.timer.set_interval(interval);
+        }
+    }
 }
 
 impl FlickableDataInner {
@@ -98,7 +108,8 @@ impl FlickableDataInner {
         }
     }
 
-    /// Starts, steers or stops the scroll on each axis for the drag's position.
+    /// Starts, steers or stops the scroll on each axis for the drag's position,
+    /// and sets the tick interval to match.
     /// Returns whether the content scrolls.
     fn steer_drag_scroll(&mut self, flick: Pin<&Flickable>, flick_rc: &ItemRc) -> bool {
         let Some(drag_scroll) = self.drag_scroll.as_mut() else { return false };
@@ -133,6 +144,7 @@ impl FlickableDataInner {
         let x = steer(Dimension::X, &mut drag_scroll.x);
         let y = steer(Dimension::Y, &mut drag_scroll.y);
         let scrolls = x.is_some() || y.is_some();
+        drag_scroll.set_tick_interval(scrolls);
         if replaced {
             self.running_animation = scrolls.then(|| RunningSimulation {
                 weak: flick_rc.downgrade(),
@@ -162,10 +174,7 @@ fn drag_scroll_tick(flick_weak: &ItemWeak) {
             return;
         }
         let Some(drag_scroll) = inner.drag_scroll.as_mut() else { return };
-        if !drag_scroll.started {
-            drag_scroll.started = true;
-            drag_scroll.timer.set_interval(REPEAT_INTERVAL);
-        }
+        drag_scroll.started = true;
         let scrolls = inner.steer_drag_scroll(flick, &flick_rc);
         if scrolls && let Some(drag_scroll) = inner.drag_scroll.as_mut() {
             drag_scroll.seen = false;
