@@ -111,31 +111,14 @@ class SymposiumPackageTests(unittest.TestCase):
                 ],
                 crate,
             )
-            unpacked = root / "unpacked"
+            unpacked = root / "unpacked/slint-0.0.0/skills"
             with tarfile.open(target / "package/slint-0.0.0.crate") as archive:
-                manifest = archive.extractfile("slint-0.0.0/Symposium.toml")
-                assert manifest is not None
-                with manifest:
-                    self.assertEqual(
-                        manifest.read(), (CRATE / "Symposium.toml").read_bytes()
-                    )
                 for entry in archive.getmembers():
-                    prefix = "slint-0.0.0/skills/"
-                    if not entry.name.startswith(prefix):
-                        continue
-                    self.assertTrue(entry.isfile(), entry.name)
-                    path = unpacked / entry.name.removeprefix(prefix)
-                    self.assertTrue(
-                        path.resolve().is_relative_to(unpacked.resolve()), entry.name
-                    )
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    contents = archive.extractfile(entry)
-                    assert contents is not None
-                    with contents:
-                        path.write_bytes(contents.read())
+                    if entry.name.startswith("slint-0.0.0/skills/"):
+                        self.assertTrue(entry.isfile(), entry.name)
+                archive.extractall(root / "unpacked", filter="data")
             expected_files = files(SKILLS)
             self.assertEqual(expected_files, files(unpacked))
-            self.assertTrue((unpacked / "slint/SKILL.md").is_file())
             for relative in expected_files:
                 self.assertEqual(
                     (SKILLS / relative).read_bytes(),

@@ -94,8 +94,6 @@ To check the package contents and the links in the extracted skill, run:
 python3 -m unittest discover -s scripts -p 'test_symposium_package.py'
 ```
 
-The archive test uses a dependency-free crate because Slint's workspace versions aren't published yet.
-It checks that Cargo includes the linked skill files as regular files, preserves their contents, and leaves no broken relative links.
 If your Cargo registry cache is incomplete, the workspace package check needs network access.
 
 `mcp/slint-preview` contains the MCP App that shows `.slint` source as a live preview in the conversation.
