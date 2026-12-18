@@ -183,13 +183,13 @@ impl LayoutWithoutLineBreaksBuilder {
         font_context: &mut FontContext,
         text: &str,
         formatting: impl IntoIterator<Item = i_slint_common::styled_text::FormattedSpan>,
+        code_ranges: &[Range<usize>],
         link_color: Option<Color>,
     ) -> parley::Layout<Brush> {
         use i_slint_common::styled_text::Style;
 
         LAYOUT_CONTEXT.with_borrow_mut(|layout_ctx| {
             let mut builder = self.ranged_builder(layout_ctx, font_context, text);
-            let mut code_ranges = alloc::vec::Vec::new();
 
             // filter empty ranges otherwise parley will panic on assert
             for span in formatting.into_iter().filter(|s| !s.range.is_empty()) {
@@ -210,7 +210,6 @@ impl LayoutWithoutLineBreaksBuilder {
                         );
                     }
                     Style::Code => {
-                        code_ranges.push(span.range.clone());
                         builder.push(
                             parley::StyleProperty::FontFamily(parley::style::FontFamily::Single(
                                 parley::style::FontFamilyName::Generic(
@@ -256,18 +255,13 @@ impl LayoutWithoutLineBreaksBuilder {
                 }
             }
 
-            // The padding inside inline code's capsule. The left one is an inline box at the
-            // U+FFFC that `paragraph_from_text` put before the code, so it takes room without
-            // being part of the paragraph's text. The right one is spacing after the code's last
-            // character, so the capsule never ends on its neighbor.
             let padding = self.pixel_size.get() * INLINE_CODE_FONT_SCALE * INLINE_CODE_PADDING;
             let mut last_object = None;
             for (id, code) in code_ranges.iter().enumerate() {
-                let Some(index) = code.start.checked_sub(OBJECT_REPLACEMENT_LEN).filter(|&index| {
-                    last_object != Some(index) && text[index..].starts_with(OBJECT_REPLACEMENT)
-                }) else {
+                let index = code.start - OBJECT_REPLACEMENT_LEN;
+                if last_object == Some(index) {
                     continue;
-                };
+                }
                 last_object = Some(index);
                 builder.push_inline_box(parley::InlineBox {
                     id: id as u64,
@@ -283,7 +277,7 @@ impl LayoutWithoutLineBreaksBuilder {
                 .as_ref()
                 .and_then(|font_request| font_request.letter_spacing)
                 .map_or(0., |letter_spacing| letter_spacing.get());
-            for code in &code_ranges {
+            for code in code_ranges {
                 if let Some(last) = text[code.clone()].char_indices().next_back() {
                     let start = code.start + last.0;
                     builder.push(
@@ -430,9 +424,8 @@ impl<'a> ParagraphSource<'a> {
         objects.sort_unstable();
         objects.dedup();
 
-        // A U+FFFC before each piece of code, for the inline box of its left padding. The
-        // formatting moves with the text: a span starting at a code's start starts after its
-        // U+FFFC, and one ending there ends before it.
+        // A span starting at a code's start starts after its U+FFFC, and one ending there ends
+        // before it.
         let text: std::borrow::Cow<str> = if objects.is_empty() {
             self.text.into()
         } else {
@@ -446,24 +439,27 @@ impl<'a> ParagraphSource<'a> {
                 copied = object;
             }
             layout_text.push_str(&self.text[copied..]);
-            let shift = |offset: usize, objects_before: usize| {
-                offset + objects_before * OBJECT_REPLACEMENT_LEN
-            };
             for span in &mut formatting {
                 let start = span.range.start;
-                let end = span.range.end;
-                span.range = shift(start, objects.partition_point(|&o| o <= start))
-                    ..shift(end, objects.partition_point(|&o| o < end));
+                span.range = start
+                    + objects.partition_point(|&o| o <= start) * OBJECT_REPLACEMENT_LEN
+                    ..layout_offset(&objects, span.range.end);
             }
             layout_text.into()
         };
 
-        let code_ranges =
+        let code_ranges: Vec<_> =
             formatting.iter().filter(|s| is_code(s)).map(|s| s.range.clone()).collect();
         let link_color = self.styled.map(|_| source.link_color);
-        let layout = source.builder.build(font_context, &text, formatting, link_color);
+        let layout =
+            source.builder.build(font_context, &text, formatting, &code_ranges, link_color);
         ParagraphLayout { layout, text, code_ranges, objects }
     }
+}
+
+/// [`TextParagraph::layout_offset`] for the paragraph's `objects`.
+fn layout_offset(objects: &[usize], offset: usize) -> usize {
+    offset + objects.partition_point(|&o| o < offset) * OBJECT_REPLACEMENT_LEN
 }
 
 /// The lengths of the longest prefix and then suffix that `old` and `new` have in common.
@@ -643,7 +639,7 @@ impl TextParagraph {
     /// code is before the U+FFFC of its padding, so a cursor there stays outside the capsule and
     /// a selection from there covers all of it.
     pub(super) fn layout_offset(&self, offset: usize) -> usize {
-        offset + self.objects.partition_point(|&o| o < offset) * OBJECT_REPLACEMENT_LEN
+        layout_offset(&self.objects, offset)
     }
 
     /// The paragraph text's byte offset for `offset` in the layout's text. An offset on or right
