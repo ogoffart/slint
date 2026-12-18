@@ -17,7 +17,7 @@ export component TestCase inherits Window {
 ```rust
 use slint::platform::Key;
 use slint::SharedString;
-use i_slint_core::items::InputType;
+use slint::private_unstable_api::re_exports::InputType;
 
 let instance = TestCase::new().unwrap();
 assert_eq!(instance.get_input_type(), InputType::default());

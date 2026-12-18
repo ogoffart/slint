@@ -328,3 +328,40 @@ fn every_item_has_element_infos() {
         i_slint_backend_testing::ElementHandle::find_by_element_id(&instance, "TestCase::icon");
     assert_eq!(icons.count(), 1);
 }
+
+/// `TextInputInterface` reports the input type and hints of the focused `TextInput`.
+#[test]
+fn text_input_interface_type_and_hints() {
+    let instance = compile(
+        r#"
+            export component TestCase inherits Window {
+                width: 100px;
+                height: 100px;
+                TextInput {
+                    input-type: number;
+                    input-method-hints: { capitalization: CapitalizationMode.words };
+                }
+                out property <InputType> type: TextInputInterface.text-input-type;
+                out property <InputMethodHints> hints: TextInputInterface.text-input-method-hints;
+            }
+        "#,
+        "TestCase",
+    );
+
+    assert_eq!(
+        instance.get_property("type").unwrap(),
+        Value::EnumerationValue("InputType".into(), "text".into())
+    );
+    send_mouse_click(&instance, 5.0, 5.0);
+    assert_eq!(
+        instance.get_property("type").unwrap(),
+        Value::EnumerationValue("InputType".into(), "number".into())
+    );
+    let Value::Struct(hints) = instance.get_property("hints").unwrap() else {
+        panic!("hints should be a struct")
+    };
+    assert_eq!(
+        hints.get_field("capitalization"),
+        Some(&Value::EnumerationValue("CapitalizationMode".into(), "words".into()))
+    );
+}

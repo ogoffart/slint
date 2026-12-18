@@ -3870,13 +3870,14 @@ fn build(l: &mut Loader) {
         /// \group:keyboard-input
         @is_global
         TextInputInterface {
-            /// The `TextInputInterface.text-input-focused` property can be used to find out if a `TextInput` element has the focus.
-            /// If you're implementing your own virtual keyboard, this property is an indicator whether the virtual keyboard should be shown or hidden.
-            /// True if an `TextInput` element has the focus; false otherwise.
+            /// True if a `TextInput` element has the focus; false otherwise.
+            /// If you're implementing your own virtual keyboard, use this property to show or hide it.
             in property <bool> text-input-focused;
-            /// The `TextInputInterface.text-input-type` property can be used to find out the `input-type` of the recently focused `TextInput` element.
+            /// The `input-type` of the focused `TextInput`.
+            /// Use it to pick a virtual keyboard layout, such as a numpad for `InputType.number`.
             out property <InputType> text-input-type;
-            /// The `TextInputInterface.text-input-method-hints` property can be used to find out the `input-method-hints` of the recently focused `TextInput` element.
+            /// The `input-method-hints` of the focused `TextInput`.
+            /// Use them to configure a virtual keyboard, for example its auto-capitalization.
             out property <InputMethodHints> text-input-method-hints;
         }
     }
