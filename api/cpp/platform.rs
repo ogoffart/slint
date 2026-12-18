@@ -608,9 +608,6 @@ mod software_renderer {
         renderer.render_into_buffer(buffer)
     }
 
-    /// Renders into a buffer of premultiplied RGBA pixels (4 bytes per pixel, R, G, B, A).
-    /// Dirty regions start out transparent, so the result can be blended over other content,
-    /// e.g. by a display controller layer.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn slint_software_renderer_render_rgba8_premultiplied(
         r: SoftwareRendererOpaque,

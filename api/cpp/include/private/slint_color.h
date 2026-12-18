@@ -53,9 +53,9 @@ struct Rgb565Pixel
     friend bool operator==(const Rgb565Pixel &lhs, const Rgb565Pixel &rhs) = default;
 };
 
-/// A 32bit pixel with red, green, blue and alpha, where the color components are
-/// premultiplied with alpha. Used as render target for layers that are blended over other
-/// content (for example by a display controller).
+/// A 32bit pixel with red, green, blue and alpha,
+/// where the color components are premultiplied with alpha.
+/// Render into it to blend the result over other content, for example with a display controller.
 ///
 /// This is the C++ equivalent of `PremultipliedRgbaColor` in the Rust API.
 struct PremultipliedRgba8Pixel

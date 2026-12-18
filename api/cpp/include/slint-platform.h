@@ -737,9 +737,9 @@ public:
 
     /// Render the window scene into a buffer of premultiplied RGBA pixels.
     ///
-    /// Dirty regions are cleared to transparent before the scene is drawn, so the buffer can be
-    /// blended over other content (for example by a display controller layer). A window
-    /// background that is not transparent is drawn as usual.
+    /// Dirty regions are cleared to transparent before the scene is drawn,
+    /// so the buffer can be blended over other content, for example by a display controller layer.
+    /// A window background that isn't transparent is drawn as usual.
     ///
     /// The buffer must be at least as large as the associated slint::Window.
     /// The stride is the amount of pixels between two lines in the buffer.
