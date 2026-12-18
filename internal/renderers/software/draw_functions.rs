@@ -58,8 +58,8 @@ pub(super) fn draw_texture_line(
         && (dx != Fixed::from_integer(1) || dy != Fixed::from_integer(1))
         && format != TexturePixelFormat::SignedDistanceField;
     // Bilinear sampling reads at the target pixel's center: `(i + 0.5) * d - 0.5`
-    let half_x = Fixed::<i32, 8>((dx.0 - (1 << 8)) / 2);
-    let half_y = Fixed::<i32, 8>((dy.0 - (1 << 8)) / 2);
+    let half_x = (dx - Fixed::from_integer(1)) / 2;
+    let half_y = (dy - Fixed::from_integer(1)) / 2;
 
     if !rotation.is_transpose() {
         let mut delta = dx;
@@ -453,11 +453,22 @@ impl BilinearPos {
     #[inline(always)]
     fn sample<const N: usize>(self, data: &[u8], texel: impl Fn(&[u8]) -> [u32; N]) -> [u32; N] {
         let (fx, fy) = (self.fx as u32, self.fy as u32);
+        let t00 = texel(&data[self.y0 + self.x0..]);
+        // One axis is enough for a whole line of a texture scaled on the other axis only,
+        // such as the edges of a nine-slice.
+        let lerp = |a: [u32; N], b: [u32; N], f: u32| {
+            core::array::from_fn(|i| (a[i] * (256 - f) + b[i] * f) >> 8)
+        };
+        if fy == 0 {
+            return lerp(t00, texel(&data[self.y0 + self.x1..]), fx);
+        }
+        if fx == 0 {
+            return lerp(t00, texel(&data[self.y1 + self.x0..]), fy);
+        }
         let w11 = (fx * fy) >> 8;
         let w10 = fx - w11;
         let w01 = fy - w11;
         let w00 = 256 + w11 - fx - fy;
-        let t00 = texel(&data[self.y0 + self.x0..]);
         let t10 = texel(&data[self.y0 + self.x1..]);
         let t01 = texel(&data[self.y1 + self.x0..]);
         let t11 = texel(&data[self.y1 + self.x1..]);
@@ -498,77 +509,74 @@ fn fetch_blend_pixel_smooth(
     color: Color,
     mut pos: impl FnMut(usize) -> BilinearPos,
 ) {
-    let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
+    let opaque = |[red, green, blue]: [u32; 3]| PremultipliedRgbaColor {
+        red: red as u8,
+        green: green as u8,
+        blue: blue as u8,
+        alpha: 0xff,
+    };
+    let premultiplied = |[red, green, blue, alpha]: [u32; 4]| PremultipliedRgbaColor {
+        red: red as u8,
+        green: green as u8,
+        blue: blue as u8,
+        alpha: alpha as u8,
+    };
     match format {
         TexturePixelFormat::Rgb => {
-            for pix in line_buffer {
-                let [r, g, b] = pos(3).sample(data, |p| [p[0] as u32, p[1] as u32, p[2] as u32]);
-                blend_premultiplied_scaled(pix, [r, g, b, 0xff], alpha);
-            }
+            let texel = || opaque(pos(3).sample(data, |p| [p[0] as u32, p[1] as u32, p[2] as u32]));
+            TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
         }
         #[cfg(feature = "image-pixel-format-rgb565")]
         TexturePixelFormat::Rgb565 => {
-            for pix in line_buffer {
-                let [r, g, b] = pos(2).sample(data, |p| {
+            let texel = || {
+                opaque(pos(2).sample(data, |p| {
                     let p = Rgb565Pixel(u16::from_ne_bytes([p[0], p[1]]));
                     [p.red() as u32, p.green() as u32, p.blue() as u32]
-                });
-                blend_premultiplied_scaled(pix, [r, g, b, 0xff], alpha);
-            }
+                }))
+            };
+            TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
+        }
+        #[cfg(feature = "image-pixel-format-gray8")]
+        TexturePixelFormat::Gray8 => {
+            let texel = || {
+                let [v] = pos(1).sample(data, |p| [p[0] as u32]);
+                opaque([v; 3])
+            };
+            TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
         }
         TexturePixelFormat::Rgba if color.alpha() == 0 => {
             // Premultiply each texel so transparent texels don't bleed their color.
-            for pix in line_buffer {
+            let texel = || {
                 let [r, g, b, a] = pos(4).sample(data, |p| {
                     let a = p[3] as u32;
                     [p[0] as u32 * a, p[1] as u32 * a, p[2] as u32 * a, a]
                 });
-                blend_premultiplied_scaled(pix, [r / 255, g / 255, b / 255, a], alpha);
-            }
+                premultiplied([r / 255, g / 255, b / 255, a])
+            };
+            TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
         }
         TexturePixelFormat::RgbaPremultiplied if color.alpha() == 0 => {
-            for pix in line_buffer {
-                let c =
-                    pos(4).sample(data, |p| [p[0] as u32, p[1] as u32, p[2] as u32, p[3] as u32]);
-                blend_premultiplied_scaled(pix, c, alpha);
-            }
+            let texel = || {
+                premultiplied(
+                    pos(4).sample(data, |p| [p[0] as u32, p[1] as u32, p[2] as u32, p[3] as u32]),
+                )
+            };
+            TargetPixel::blend_rgba_texels(line_buffer, texel, alpha, InternalToken)
         }
-        TexturePixelFormat::Rgba | TexturePixelFormat::RgbaPremultiplied => {
+        TexturePixelFormat::Rgba
+        | TexturePixelFormat::RgbaPremultiplied
+        | TexturePixelFormat::AlphaMap => {
+            let opaque = TargetPixel::from_rgb(color.red(), color.green(), color.blue());
+            // The alpha is the texel's last byte.
+            let bpp = format.bpp();
             for pix in line_buffer {
-                let [a] = pos(4).sample(data, |p| [p[3] as u32]);
+                let [a] = pos(bpp).sample(data, |p| [p[bpp - 1] as u32]);
                 blend_coverage(pix, opaque, color, (a * alpha as u32 / 255) as u8);
-            }
-        }
-        TexturePixelFormat::AlphaMap => {
-            for pix in line_buffer {
-                let [a] = pos(1).sample(data, |p| [p[0] as u32]);
-                blend_coverage(pix, opaque, color, (a * alpha as u32 / 255) as u8);
-            }
-        }
-        #[cfg(feature = "image-pixel-format-gray8")]
-        TexturePixelFormat::Gray8 => {
-            for pix in line_buffer {
-                let [v] = pos(1).sample(data, |p| [p[0] as u32]);
-                blend_premultiplied_scaled(pix, [v, v, v, 0xff], alpha);
             }
         }
         TexturePixelFormat::SignedDistanceField => {
             unreachable!("signed distance fields always interpolate")
         }
-    }
-}
-
-/// Blends a premultiplied `[r, g, b, a]`, scaled by `alpha`.
-#[inline(always)]
-fn blend_premultiplied_scaled(pix: &mut impl TargetPixel, mut c: [u32; 4], alpha: u8) {
-    if alpha != 0xff {
-        c = c.map(|v| v * alpha as u32 / 255);
-    }
-    let [red, green, blue, alpha] = c.map(|v| v as u8);
-    match alpha {
-        0 => {}
-        0xff => *pix = TargetPixel::from_rgb(red, green, blue),
-        _ => pix.blend(PremultipliedRgbaColor { red, green, blue, alpha }),
     }
 }
 
