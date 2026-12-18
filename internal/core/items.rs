@@ -989,6 +989,9 @@ fn item_paints_overlapping_primitives(item_ref: Pin<ItemRef<'_>>) -> bool {
     if let Some(rect) = ItemRef::downcast_pin::<BorderRectangle>(item_ref) {
         return border_overlaps_fill(rect.border_width(), rect.background(), rect.border_color());
     }
+    if let Some(text) = ItemRef::downcast_pin::<ComplexText>(item_ref) {
+        return !text.color().is_transparent() && !text.stroke().is_transparent();
+    }
     #[cfg(feature = "path")]
     if let Some(path) = ItemRef::downcast_pin::<Path>(item_ref) {
         return path.stroke_width().get() > 0 as Coord

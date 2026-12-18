@@ -35,10 +35,9 @@ slint::slint! {
 
 // The `Opacity` items directly below the root, in declaration order.
 // Repeated elements contribute one item per instance.
-fn opacity_items(instance: &TestCase) -> Vec<ItemRc> {
+fn opacity_items(window: &slint::Window) -> Vec<ItemRc> {
     let mut items = Vec::new();
-    let mut child =
-        ItemRc::new_root(WindowInner::from_pub(instance.window()).component()).first_child();
+    let mut child = ItemRc::new_root(WindowInner::from_pub(window).component()).first_child();
     while let Some(item) = child {
         assert!(item.downcast::<Opacity>().is_some(), "every root child should be an Opacity");
         child = item.next_sibling();
@@ -71,7 +70,7 @@ fn shape(item: &ItemRc) -> String {
 fn leaf_behind_injected_wrappers_needs_no_layer() {
     i_slint_backend_testing::init_no_event_loop();
     let instance = TestCase::new().unwrap();
-    let items = opacity_items(&instance);
+    let items = opacity_items(instance.window());
     let shapes: Vec<String> = items.iter().map(shape).collect();
     assert_eq!(
         shapes,
@@ -103,60 +102,75 @@ fn leaf_behind_injected_wrappers_needs_no_layer() {
     assert_eq!(need_layer(1.0), [false; 7]);
 }
 
+mod overlapping {
+    slint::slint! {
+        #[edition = "1.20"]
+        export component TestCase inherits Window {
+            width: 200px;
+            height: 40px;
+            fill-only := Rectangle { background: red; opacity: 0.5; }
+            bordered := Rectangle {
+                background: red;
+                border-width: 20px;
+                border-color: #0000ff80;
+                opacity: 0.5;
+            }
+            border-only := Rectangle {
+                border-width: 4px;
+                border-color: blue;
+                opacity: 0.5;
+            }
+            filled-path := Path {
+                opacity: 0.5;
+                width: 40px;
+                height: 40px;
+                fill: red;
+                stroke: blue;
+                stroke-width: 4px;
+                MoveTo { x: 0; y: 0; }
+                LineTo { x: 40; y: 0; }
+                LineTo { x: 40; y: 40; }
+                Close {}
+            }
+            stroke-only := Path {
+                opacity: 0.5;
+                width: 40px;
+                height: 40px;
+                stroke: blue;
+                stroke-width: 4px;
+                MoveTo { x: 0; y: 0; }
+                LineTo { x: 40; y: 40; }
+            }
+            stroked-text := Text {
+                opacity: 0.5;
+                text: "A";
+                color: red;
+                stroke: blue;
+            }
+            text-only := Text {
+                opacity: 0.5;
+                text: "A";
+                color: red;
+            }
+        }
+    }
+}
+
 /// A fill and a border, or a fill and a stroke, cover the same pixels.
 /// Group opacity has to composite them once. Per-primitive opacity darkens the overlap (#13671).
 #[test]
 fn overlapping_primitives_need_a_layer() {
-    let instance = compile(
-        r#"
-            export component TestCase inherits Window {
-                width: 200px;
-                height: 40px;
-                fill-only := Rectangle { background: red; opacity: 0.5; }
-                bordered := Rectangle {
-                    background: red;
-                    border-width: 20px;
-                    border-color: #0000ff80;
-                    opacity: 0.5;
-                }
-                border-only := Rectangle {
-                    border-width: 4px;
-                    border-color: blue;
-                    opacity: 0.5;
-                }
-                filled-path := Path {
-                    opacity: 0.5;
-                    width: 40px;
-                    height: 40px;
-                    fill: red;
-                    stroke: blue;
-                    stroke-width: 4px;
-                    MoveTo { x: 0; y: 0; }
-                    LineTo { x: 40; y: 0; }
-                    LineTo { x: 40; y: 40; }
-                    Close {}
-                }
-                stroke-only := Path {
-                    opacity: 0.5;
-                    width: 40px;
-                    height: 40px;
-                    stroke: blue;
-                    stroke-width: 4px;
-                    MoveTo { x: 0; y: 0; }
-                    LineTo { x: 40; y: 40; }
-                }
-            }
-        "#,
-    );
-    let items = opacity_items(&instance);
+    i_slint_backend_testing::init_no_event_loop();
+    let instance = overlapping::TestCase::new().unwrap();
+    let items = opacity_items(instance.window());
     let need: Vec<bool> = items.iter().map(|item| Opacity::need_layer(item, 0.5)).collect();
     assert_eq!(
         need,
-        [false, true, false, true, false],
-        "fill-only, bordered rectangle, border-only, filled path, stroke-only"
+        [false, true, false, true, false, true, false],
+        "fill-only, bordered rectangle, border-only, filled path, stroke-only, stroked text, text"
     );
     assert_eq!(
         items.iter().map(|item| Opacity::need_layer(item, 1.0)).collect::<Vec<_>>(),
-        [false, false, false, false, false]
+        [false; 7]
     );
 }
