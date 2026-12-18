@@ -214,7 +214,7 @@ pub fn init(app: android_activity::AndroidApp) -> Result<(), SetPlatformError> {
 /// ```rust
 /// # #[cfg(target_os = "android")]
 /// #[unsafe(no_mangle)]
-/// fn android_main(app: slint::android_activity::AndroidApp) {
+/// fn android_main(app: slint::android::AndroidApp) {
 ///     slint::android::init_with_event_listener(
 ///        app,
 ///        |event| { eprintln!("got event {event:?}") }
