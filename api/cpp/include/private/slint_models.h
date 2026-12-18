@@ -1397,16 +1397,9 @@ public:
 
     vtable::VWeak<private_api::ItemTreeVTable> instance_at(std::size_t i) const
     {
-        if (!inner)
-            return {};
-        const auto offset = inner->first_row();
-        if (i < offset || i - offset >= inner->data.size()) {
-            return {};
-        }
-        const auto &x = inner->data.at(i - offset);
-        if (!x.ptr)
-            return {};
-        return vtable::VWeak<private_api::ItemTreeVTable> { x.ptr->into_dyn() };
+        if (auto handle = instance_handle_at(i))
+            return vtable::VWeak<private_api::ItemTreeVTable> { handle->into_dyn() };
+        return {};
     }
 
     private_api::IndexRange index_range() const
