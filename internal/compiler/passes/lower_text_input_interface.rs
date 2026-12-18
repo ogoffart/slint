@@ -12,30 +12,19 @@ use std::rc::Rc;
 pub fn lower_text_input_interface(component: &Rc<Component>) {
     visit_all_expressions(component, |e, _| {
         e.visit_recursive_mut(&mut |e| match e {
-            Expression::PropertyReference(nr) => match prop_name(nr) {
-                Some("text-input-focused") => {
-                    *e = Expression::FunctionCall {
-                        function: BuiltinFunction::TextInputFocused.into(),
-                        arguments: Vec::new(),
-                        source_location: None,
-                    };
-                }
-                Some("text-input-type") => {
-                    *e = Expression::FunctionCall {
-                        function: BuiltinFunction::TextInputType.into(),
-                        arguments: Vec::new(),
-                        source_location: None,
-                    };
-                }
-                Some("text-input-method-hints") => {
-                    *e = Expression::FunctionCall {
-                        function: BuiltinFunction::TextInputMethodHints.into(),
-                        arguments: Vec::new(),
-                        source_location: None,
-                    };
-                }
-                _ => {}
-            },
+            Expression::PropertyReference(nr) => {
+                let function = match prop_name(nr) {
+                    Some("text-input-focused") => BuiltinFunction::TextInputFocused,
+                    Some("text-input-type") => BuiltinFunction::TextInputType,
+                    Some("text-input-method-hints") => BuiltinFunction::TextInputMethodHints,
+                    _ => return,
+                };
+                *e = Expression::FunctionCall {
+                    function: function.into(),
+                    arguments: Vec::new(),
+                    source_location: None,
+                };
+            }
             Expression::SelfAssignment { lhs, rhs, .. } => {
                 if let Expression::PropertyReference(nr) = &**lhs
                     && let Some("text-input-focused") = prop_name(nr)
