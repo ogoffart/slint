@@ -186,12 +186,9 @@ impl TargetPixel for Rgb8Pixel {
     #[inline]
     fn blend(&mut self, color: PremultipliedRgbaColor) {
         let a = (u8::MAX - color.alpha) as u16;
-        // Add in u16 and saturate: a u8 addition would overflow (panic in
-        // debug builds, wraparound in release) when a semi-transparent source
-        // is blended over a bright destination.
-        self.r = ((self.r as u16 * a / 255) + color.red as u16).min(u8::MAX as u16) as u8;
-        self.g = ((self.g as u16 * a / 255) + color.green as u16).min(u8::MAX as u16) as u8;
-        self.b = ((self.b as u16 * a / 255) + color.blue as u16).min(u8::MAX as u16) as u8;
+        self.r = ((self.r as u16 * a / 255) as u8).wrapping_add(color.red);
+        self.g = ((self.g as u16 * a / 255) as u8).wrapping_add(color.green);
+        self.b = ((self.b as u16 * a / 255) as u8).wrapping_add(color.blue);
     }
 
     #[inline]
@@ -228,12 +225,9 @@ impl TargetPixel for PremultipliedRgbaColor {
     #[inline]
     fn blend(&mut self, color: PremultipliedRgbaColor) {
         let a = (u8::MAX - color.alpha) as u16;
-        // Add in u16 and saturate: a u8 addition would overflow (panic in
-        // debug builds, wraparound in release) when a semi-transparent source
-        // is blended over a bright destination.
-        self.red = ((self.red as u16 * a / 255) + color.red as u16).min(u8::MAX as u16) as u8;
-        self.green = ((self.green as u16 * a / 255) + color.green as u16).min(u8::MAX as u16) as u8;
-        self.blue = ((self.blue as u16 * a / 255) + color.blue as u16).min(u8::MAX as u16) as u8;
+        self.red = ((self.red as u16 * a / 255) as u8).wrapping_add(color.red);
+        self.green = ((self.green as u16 * a / 255) as u8).wrapping_add(color.green);
+        self.blue = ((self.blue as u16 * a / 255) as u8).wrapping_add(color.blue);
         self.alpha = (self.alpha as u16 + color.alpha as u16
             - (self.alpha as u16 * color.alpha as u16) / 255) as u8;
     }
@@ -473,7 +467,7 @@ impl TargetPixel for Argb8888Pixel {
         let factor = (255 - color.alpha) as u16;
         let channel = |shift: u32, src: u8| {
             let dst = (self.0 >> shift) as u8;
-            (((dst as u16 * factor / 255) as u8).saturating_add(src) as u32) << shift
+            (((dst as u16 * factor / 255) as u8).wrapping_add(src) as u32) << shift
         };
         self.0 = channel(24, color.alpha)
             | channel(16, color.red)
@@ -641,17 +635,18 @@ fn rgb565_be_blend() {
 }
 
 #[test]
-fn blend_premultiplied_source_is_unchanged() {
-    // With a properly premultiplied source (components <= alpha), the result
-    // stays below 255 and the fix must not alter the blending math.
-    let src = PremultipliedRgbaColor::premultiply(Color::from_argb_u8(127, 255, 0, 0));
+fn blend_wraps_on_invalid_premultiplied_color() {
+    // A channel above alpha, as `Image::from_rgba8_premultiplied` lets through, wraps like the
+    // SIMD path instead of panicking in debug builds.
+    let color = PremultipliedRgbaColor { red: 255, green: 0, blue: 0, alpha: 127 };
+    let mut pixels = [Rgb8Pixel::new(255, 255, 255); 33];
+    Rgb8Pixel::blend_slice(&mut pixels, color);
+    let mut pixel = Rgb8Pixel::new(255, 255, 255);
+    pixel.blend(color);
+    assert_eq!(pixel, Rgb8Pixel::new(127, 128, 128));
+    assert!(pixels.iter().all(|p| *p == pixel), "{pixels:?}");
 
-    let mut rgba = PremultipliedRgbaColor::from_rgb(255, 255, 255);
-    rgba.blend(src);
-    // 255 * 128 / 255 + 127 = 255
-    assert_eq!((rgba.red, rgba.green, rgba.blue), (255, 128, 128));
-
-    let mut rgb = Rgb8Pixel::from_rgb(255, 255, 255);
-    rgb.blend(src);
-    assert_eq!((rgb.r, rgb.g, rgb.b), (255, 128, 128));
+    let mut pixel = PremultipliedRgbaColor::from_rgb(255, 255, 255);
+    pixel.blend(color);
+    assert_eq!((pixel.red, pixel.green, pixel.blue, pixel.alpha), (127, 128, 128, 255));
 }
